@@ -3,8 +3,10 @@
 import asyncio
 import hashlib
 import json
+import logging
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import aiosqlite
 import httpx
@@ -12,8 +14,12 @@ import httpx
 from app.config import settings
 from app.emtusa_client import emtusa_client
 
+logger = logging.getLogger("busgijon.routes")
+
 CHUNK_SIZE = 25
 CACHE_TTL_S = 7 * 24 * 3600
+RETRY_TTL_S = 3 * 3600  # si OSRM o EMTUSA fallaron a medias
+TIMEZONE = ZoneInfo("Europe/Madrid")
 PROBE_BATCH = 8
 PROBE_GAP = 8
 PROBE_MIN = 24
@@ -28,6 +34,11 @@ Point = tuple[float, float]
 DAY_TYPES = ("L", "S", "D")
 FIXED_HOLIDAYS = {(1, 1), (1, 6), (5, 1), (8, 15), (9, 8), (10, 12), (11, 1), (12, 6), (12, 8), (12, 25)}
 _recorded: dict[int, str] = {}
+
+
+def _today() -> date:
+    """Fecha en Gijón, sea cual sea la zona horaria del servidor."""
+    return datetime.now(TIMEZONE).date()
 
 
 def _easter(year: int) -> date:
@@ -124,7 +135,8 @@ async def _fetch_route(line_id: int, route_id: int) -> dict | None:
     return None
 
 
-async def discover_routes(line_id: int) -> list[dict]:
+async def discover_routes(line_id: int) -> tuple[list[dict], bool]:
+    """Trayectos de la línea y si están todos los que EMTUSA anuncia hoy."""
     known: list[int] = []
     try:
         detail = _line_detail(await emtusa_client.get(f"lineas/lineas/{line_id}"))
@@ -142,7 +154,8 @@ async def discover_routes(line_id: int) -> list[dict]:
                 found.append(route)
                 limit = max(limit, rid + PROBE_GAP)
         start += PROBE_BATCH
-    return sorted(found, key=lambda r: r["idtrayecto"])
+    complete = set(known) <= {int(r["idtrayecto"]) for r in found}
+    return sorted(found, key=lambda r: r["idtrayecto"]), complete
 
 
 async def _load_cached(line_id: int) -> tuple[list[dict], float] | None:
@@ -152,11 +165,12 @@ async def _load_cached(line_id: int) -> tuple[list[dict], float] | None:
     return (json.loads(row[0]), row[1]) if row else None
 
 
-async def _store(line_id: int, routes: list[dict]) -> None:
+async def _store(line_id: int, routes: list[dict], ttl: float = CACHE_TTL_S) -> None:
+    updated_at = time.time() - CACHE_TTL_S + ttl
     async with aiosqlite.connect(settings.db_path) as db:
         await db.execute(
             "INSERT OR REPLACE INTO route_shapes (line_id, data, updated_at) VALUES (?, ?, ?)",
-            (line_id, json.dumps(routes), time.time()),
+            (line_id, json.dumps(routes), updated_at),
         )
         await db.commit()
 
@@ -169,7 +183,8 @@ async def get_line_routes(line_id: int, force: bool = False) -> list[dict]:
             return cached[0]
         previous = {r["hash"]: r for r in (cached[0] if cached else []) if r.get("snapped")}
         out = []
-        for route in await discover_routes(line_id):
+        routes, complete = await discover_routes(line_id)
+        for route in routes:
             stops, pts = _stop_points(route)
             if len(pts) < 2:
                 continue
@@ -190,7 +205,8 @@ async def get_line_routes(line_id: int, force: bool = False) -> list[dict]:
                 "stops": stops,
             })
         if out:
-            await _store(line_id, out)
+            complete = complete and all(r["snapped"] for r in out)
+            await _store(line_id, out, CACHE_TTL_S if complete else RETRY_TTL_S)
         elif cached:
             return cached[0]
         return out
@@ -198,7 +214,7 @@ async def get_line_routes(line_id: int, force: bool = False) -> list[dict]:
 
 async def record_today(line_id: int, today: date | None = None) -> None:
     """Registra qué trayectos circulan hoy (la API solo da los del día) por tipo de día."""
-    today = today or date.today()
+    today = today or _today()
     iso = today.isoformat()
     if _recorded.get(line_id) == iso:
         return
@@ -215,7 +231,7 @@ async def record_today(line_id: int, today: date | None = None) -> None:
 
 async def attach_days(line_id: int, routes: list[dict], today: date | None = None) -> list[dict]:
     """Copia de `routes` con `dias` (tipos de día observados) y `hoy`."""
-    iso = (today or date.today()).isoformat()
+    iso = (today or _today()).isoformat()
     async with aiosqlite.connect(settings.db_path) as db:
         cur = await db.execute(
             "SELECT route_id, day_type, last_seen FROM route_days WHERE line_id = ?", (line_id,)
@@ -241,7 +257,7 @@ async def get_line_routes_with_days(line_id: int) -> list[dict]:
     try:
         await record_today(line_id)
     except Exception as e:
-        print(f"[routes] días L{line_id}: {e}")
+        logger.warning("Días de la línea %s: %s", line_id, e)
     return await attach_days(line_id, await get_line_routes(line_id))
 
 
@@ -268,7 +284,7 @@ async def prefetch_loop() -> None:
                     await record_today(line_id)
                     await get_line_routes(line_id)
                 except Exception as e:
-                    print(f"[routes] línea {line_id}: {e}")
+                    logger.warning("Línea %s: %s", line_id, e)
         except Exception as e:
-            print(f"[routes] prefetch: {e}")
+            logger.warning("Precarga: %s", e)
         await asyncio.sleep(3 * 3600)

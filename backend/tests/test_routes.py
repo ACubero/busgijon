@@ -79,6 +79,41 @@ async def test_get_line_routes_uses_cache(test_db):
     assert snap.await_count == 1
 
 
+async def _load_twice(monkeypatch, routes, snapped, hours) -> int:
+    """Carga la línea 1, avanza el reloj y la vuelve a pedir; devuelve los ajustes hechos."""
+    now = 1_000_000.0
+    monkeypatch.setattr(route_shapes.time, "time", lambda: now)
+    monkeypatch.setattr(route_shapes, "discover_routes", AsyncMock(return_value=routes))
+    snap = AsyncMock(return_value=([[1.0, 2.0], [3.0, 4.0]], snapped))
+    monkeypatch.setattr(route_shapes, "snap", snap)
+    await route_shapes.get_line_routes(1)
+    now += hours * 3600
+    await route_shapes.get_line_routes(1)
+    return route_shapes.discover_routes.await_count
+
+
+@pytest.mark.parametrize("complete,snapped,hours,loads", [
+    (True, True, 24, 1),    # correcto: vale 7 días
+    (True, False, 2, 1),    # OSRM falló: no insistir en cada petición…
+    (True, False, 4, 2),    # …pero sí reintentar pronto
+    (False, True, 4, 2),    # faltó un trayecto anunciado
+])
+async def test_incomplete_routes_are_retried_soon(test_db, monkeypatch, complete, snapped, hours, loads):
+    assert await _load_twice(monkeypatch, ([_route(1)], complete), snapped, hours) == loads
+
+
+async def test_discover_routes_reports_missing_known_route():
+    async def get(ep):
+        if ep.startswith("lineas/"):
+            return {"trayectos": [{"idtrayecto": 1}, {"idtrayecto": 2}]}
+        if ep.endswith("/1/1"):
+            return _route(1)
+        raise RuntimeError("timeout")
+    with patch.object(route_shapes, "emtusa_client", AsyncMock(get=get)):
+        routes, complete = await route_shapes.discover_routes(1)
+    assert [r["idtrayecto"] for r in routes] == [1] and complete is False
+
+
 async def test_routes_endpoint(test_db):
     payload = [{"idtrayecto": 1, "coords": [[1.0, 2.0]]}]
     with patch.object(route_shapes, "get_line_routes_with_days", AsyncMock(return_value=payload)):
