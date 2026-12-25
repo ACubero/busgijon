@@ -17,6 +17,7 @@ import {
   getRouteStops,
   getLinePdfUrl,
   compareLineCodes,
+  parseLineCode,
 } from "./api.js";
 
 import { getUserLocation, getNearbyStops, watchUserLocation, getDistance } from "./geo.js";
@@ -1413,9 +1414,7 @@ function setupAIUI() {
 
     if (type === 'horarios') {
       if (step === 0) {
-        // Extraer código de línea: "2", "línea 2", "L2", "la 12"
-        const m = text.match(/(?:[Ll]i?n[eé]a\s+|[Ll])(\w+)/) || text.match(/\b(\d+[A-Za-z]?)\b/);
-        const code = m ? m[1] : text.trim();
+        const code = parseLineCode(text);
         data.linea = code;
 
         const detail = state.linesDetailMap[code];

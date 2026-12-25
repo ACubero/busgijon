@@ -105,6 +105,11 @@ export function compareLineCodes(a, b) {
   return String(a).localeCompare(String(b), "es", { numeric: true });
 }
 
+/** Código de línea citado en un texto libre: "la 12", "L2", "línea B1". */
+export function parseLineCode(text) {
+  return (text.match(/\bl?([a-z]?\d+[a-z]?)\b/i)?.[1] ?? text.trim()).toUpperCase();
+}
+
 /** URL del PDF oficial (recorrido y horarios) de una línea, o null si no hay. */
 const LINE_PDF_CODES = new Set([
   "1", "2", "4", "6", "10", "12", "14", "15", "16", "18", "20", "24", "25", "26",

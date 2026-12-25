@@ -51,3 +51,9 @@ it("añade buses por GPS solo si coincide el trayecto real", async () => {
   const sinId = await grouped([llegada("1", "Centro", 5)], [bus("1", 0)]);
   expect(sinId.groups[0].arrivals.map((a) => a.real)).toEqual([true]);
 });
+
+it.each([
+  ["2", "2"], ["L2", "2"], ["línea 12", "12"], ["la 12", "12"], ["la línea 4", "4"], ["linea b1", "B1"], ["Llegadas de la 20", "20"],
+])("reconoce la línea en «%s»", (text, code) => {
+  expect(api.parseLineCode(text)).toBe(code);
+});
