@@ -13,6 +13,7 @@ import {
   getBusRealTime,
   getStopLines,
   getLineDetail,
+  getLineRoutes,
   getRouteStops,
   getLinePdfUrl,
   compareLineCodes,
@@ -85,7 +86,7 @@ const state = {
   favorites: new Set(JSON.parse(localStorage.getItem("bus_favorites") || "[]")),
   showFavoritesOnly: false,
 
-  // Recorridos de líneas (cargados en background para contexto IA)
+  // Recorridos de líneas (contexto IA; se cargan al abrir el asistente)
   linesDetailMap: {},
 
   // Transbordo
@@ -156,7 +157,6 @@ async function init() {
 
     await loadAllArrivals();
     loadBusPositions();    // Non-blocking, best-effort
-    loadLinesDetail();     // Non-blocking, para contexto IA
 
     startAutoRefresh();
 
@@ -334,32 +334,28 @@ async function loadBusPositions() {
 // Cargar recorridos de líneas (para contexto IA)
 // ============================================
 
-async function loadLinesDetail() {
+let linesDetailPromise = null;
+
+/** Carga los recorridos que falten de las líneas cercanas. Si ya hay una carga en curso, la reutiliza. */
+function loadLinesDetail() {
+  linesDetailPromise ??= fetchLinesDetail().finally(() => { linesDetailPromise = null; });
+  return linesDetailPromise;
+}
+
+async function fetchLinesDetail() {
   const codes = [...new Set(state.allArrivals.map(a => a.lineId))];
-  for (const code of codes) {
-    if (state.linesDetailMap[code]) continue;
+  await Promise.allSettled(codes.map(async code => {
     const meta = state.linesMap[code];
-    if (!meta?.id) continue;
-    try {
-      const detail = await getLineDetail(meta.id);
-      const trayectos = await Promise.allSettled(
-        (detail.trayectos || []).map(async t => {
-          let paradas = [];
-          try {
-            const raw = await getRouteStops(meta.id, t.idtrayecto);
-            const arr = Array.isArray(raw) ? raw : (raw.paradas || []);
-            paradas = arr.map(s => s.descripcion).filter(Boolean);
-          } catch {}
-          return { destino: t.destino || t.descripcion || '', paradas };
-        })
-      );
-      state.linesDetailMap[code] = {
-        trayectos: trayectos
-          .filter(r => r.status === 'fulfilled')
-          .map(r => r.value),
-      };
-    } catch {}
-  }
+    if (state.linesDetailMap[code] || !meta?.id) return;
+    const routes = await getLineRoutes(meta.id);
+    if (!routes.length) return;
+    state.linesDetailMap[code] = {
+      trayectos: routes.map(r => ({
+        destino: r.destino || r.descripcion || '',
+        paradas: r.stops.map(s => s.nombre).filter(Boolean),
+      })),
+    };
+  }));
 }
 
 // ============================================
@@ -1309,6 +1305,7 @@ function setupAIUI() {
   function openOverlay() {
     overlay.classList.remove('hidden');
     fab.classList.add('ai-fab--open');
+    loadLinesDetail(); // solo hace falta si se va a preguntar
     input.focus();
     chatArea.scrollTop = chatArea.scrollHeight;
   }
@@ -1375,6 +1372,8 @@ function setupAIUI() {
     input.value = '';
     const loadEl = addMessage('Pensando...', 'loading');
     try {
+      // Sin caché en el backend pueden tardar: mejor responder sin recorridos que hacer esperar
+      await Promise.race([loadLinesDetail(), new Promise(r => setTimeout(r, 5000))]);
       const answer = await askAI(question, buildContext(state), getAIConfig(), chatHistory);
       loadEl.remove();
       addMessage(answer, 'assistant');
