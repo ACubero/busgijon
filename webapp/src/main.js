@@ -15,6 +15,7 @@ import {
   getLineDetail,
   getRouteStops,
   getLinePdfUrl,
+  compareLineCodes,
 } from "./api.js";
 
 import { getUserLocation, getNearbyStops, watchUserLocation, getDistance } from "./geo.js";
@@ -1979,11 +1980,7 @@ function setupTransferUI() {
 
   const populateAllLines = (select) => {
     select.innerHTML = '<option value="">Cualquiera (Todas)</option>';
-    const lines = Object.keys(state.linesMap).sort((a, b) => {
-      const na = parseInt(a),
-        nb = parseInt(b);
-      return isNaN(na) ? a.localeCompare(b) : na - nb;
-    });
+    const lines = Object.keys(state.linesMap).sort(compareLineCodes);
 
     lines.forEach((code) => {
       const l = state.linesMap[code];
@@ -2006,11 +2003,7 @@ function setupTransferUI() {
 
       if (lines && lines.length > 0) {
         const codes = [...new Set(lines.map((l) => l.codigo || l.idlinea))];
-        codes.sort((a, b) => {
-          const na = parseInt(a),
-            nb = parseInt(b);
-          return isNaN(na) ? a.localeCompare(b) : na - nb;
-        });
+        codes.sort(compareLineCodes);
 
         codes.forEach((code) => {
           const l = state.linesMap[code] || {};
@@ -2188,9 +2181,7 @@ function setupScheduleUI() {
       }
 
       const sorted = [...lines];
-      sorted.sort(
-        (a, b) => (parseInt(a.codigo) || 999) - (parseInt(b.codigo) || 999),
-      );
+      sorted.sort((a, b) => compareLineCodes(a.codigo, b.codigo));
 
       for (let i = 0; i < sorted.length; i++) {
         const l = sorted[i];

@@ -100,6 +100,11 @@ async function discoverAllRoutes(lineId, knownIds = []) {
   return found;
 }
 
+/** Orden natural de códigos de línea: 1, 2, 10, B1. */
+export function compareLineCodes(a, b) {
+  return String(a).localeCompare(String(b), "es", { numeric: true });
+}
+
 /** URL del PDF oficial (recorrido y horarios) de una línea, o null si no hay. */
 const LINE_PDF_CODES = new Set([
   "1", "2", "4", "6", "10", "12", "14", "15", "16", "18", "20", "24", "25", "26",
@@ -393,14 +398,8 @@ export async function getStopArrivalsGrouped(stopId, options = {}) {
     // precisión (puede ser string o number).
     const line = linea.codigo ?? linea.idlinea ?? "";
 
-    // Identificador de trayecto/dirección: la API puede exponer `idtrayecto`
-    // en algunos casos; si no, sintetizamos un id a partir de su posición
-    // dentro de cada línea para mantener grupos estables dentro de la misma
-    // petición (la combinación line + destino sigue siendo única por grupo).
-    const route =
-      trayecto.idtrayecto ??
-      trayecto.codigo ??
-      groupsMap.size; // fallback defensivo; se reasigna por (line+destino) abajo
+    // null si la API no lo da: el cruce con GPS exige un idtrayecto real.
+    const route = trayecto.idtrayecto ?? null;
 
     const destination = trayecto.destino || trayecto.descripcion || "";
     const lineName = linea.descripcion || "";
@@ -519,14 +518,8 @@ export async function getStopArrivalsGrouped(stopId, options = {}) {
     });
   }
 
-  // Orden externo por línea: numérico ascendente si todas son numéricas;
-  // si no, lexicográfico.
   const groups = Array.from(groupsMap.values());
-  const allNumeric = groups.every((g) => !isNaN(Number(g.line)) && g.line !== "");
-  groups.sort((a, b) => {
-    if (allNumeric) return Number(a.line) - Number(b.line);
-    return String(a.line).localeCompare(String(b.line), "es");
-  });
+  groups.sort((a, b) => compareLineCodes(a.line, b.line));
 
   return {
     stopId: stopIdOut,
