@@ -7,20 +7,33 @@ Covers:
 """
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+import time
+from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 
-from app.main import app
+from app.config import settings
 from app.emtusa_client import EmtusaClient, EmtusaError
+from app.main import app
+
+
+def _client_with(handler, token: str | None = "test-token") -> EmtusaClient:
+    """EmtusaClient real sobre un transporte simulado (sin red)."""
+    client = EmtusaClient()
+    client._client = httpx.AsyncClient(
+        base_url=settings.emtusa_base_url, transport=httpx.MockTransport(handler)
+    )
+    if token:
+        client._token = token
+        client._token_expiry = time.time() + 3600
+    return client
 
 
 @pytest.fixture
 def mock_emtusa():
     """Replace the singleton emtusa_client with a mock."""
-    original = app.dependency_overrides
-
     # We need to patch the module-level singleton used by the proxy router
     with patch("app.routers.proxy.emtusa_client") as mock:
         mock.get = AsyncMock(return_value={"paradas": [{"idparada": 1}]})
@@ -127,3 +140,40 @@ async def test_token_single_flight_refresh():
     assert results[1] == "test-token"
     # Only one token request should have been made despite concurrency
     assert token_call_count == 1, f"Expected 1 token call, got {token_call_count}"
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://evil.test/x",
+    "http://127.0.0.1/admin",
+    "//evil.test/x",
+    "paradas/../login",
+    "login",
+    "paradas",
+    "paradas/parada/1?x=https://evil.test",
+    "",
+])
+async def test_client_rejects_endpoints_outside_emtusa(endpoint):
+    """Nunca se envía el token fuera de los recursos permitidos de EMTUSA."""
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={})
+
+    with pytest.raises(EmtusaError) as exc:
+        await _client_with(handler).get(endpoint)
+    assert exc.value.status == 400
+    assert requests == []
+
+
+@pytest.mark.parametrize("endpoint", [
+    "paradas/todasParadas",
+    "paradas/parada/46",
+    "paradas/lineasParada/46",
+    "lineas/lineas",
+    "trayectos/trayectos/1/2",
+    "autobuses/coordenadas",
+])
+async def test_client_allows_endpoints_used_by_the_app(endpoint):
+    client = _client_with(lambda request: httpx.Response(200, json={"path": request.url.path}))
+    assert await client.get(endpoint) == {"path": f"/emtusasiri/{endpoint}"}

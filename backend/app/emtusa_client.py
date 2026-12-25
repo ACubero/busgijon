@@ -6,11 +6,16 @@ to prevent concurrent token refresh requests (single-flight pattern).
 """
 
 import asyncio
+import re
 import time
 
 import httpx
 
 from app.config import settings
+
+# Solo rutas relativas de los recursos públicos: una URL absoluta haría que httpx
+# ignorase base_url y enviara el token de EMTUSA a un host ajeno.
+_ALLOWED_ENDPOINT = re.compile(r"(?:paradas|lineas|trayectos|autobuses)(?:/[A-Za-z0-9_-]+)+")
 
 
 class EmtusaError(Exception):
@@ -93,8 +98,11 @@ class EmtusaClient:
         """Make an authenticated GET to an EMTUSA endpoint.
 
         Returns the parsed JSON response. Raises EmtusaError on 5xx upstream
-        or 401 after a token-refresh retry.
+        or 401 after a token-refresh retry, and 400 if the endpoint is not allowed.
         """
+        if not _ALLOWED_ENDPOINT.fullmatch(endpoint):
+            raise EmtusaError(400, "Endpoint not allowed")
+
         token = await self._ensure_token()
         client = await self._get_client()
         headers = {"Authorization": f"Bearer {token}"}
