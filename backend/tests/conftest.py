@@ -4,16 +4,12 @@ Provides a fresh in-memory SQLite database for each test, and overrides
 the FastAPI dependency to use it.
 """
 
-import asyncio
-import tempfile
-from pathlib import Path
 
 import aiosqlite
-import pytest
 import pytest_asyncio
 
-from app.db import init_db
 from app.config import settings
+from app.db import init_db
 
 
 @pytest_asyncio.fixture

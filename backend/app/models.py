@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, field_validator
 
 
-
 class PushSubscription(BaseModel):
     """Browser-generated PushSubscription JSON (W3C Push API).
 

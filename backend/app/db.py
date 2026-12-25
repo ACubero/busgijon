@@ -4,6 +4,8 @@ Creates tables with WAL mode for concurrent read/write access
 (poller writes while API handlers read).
 """
 
+from collections.abc import AsyncIterator
+
 import aiosqlite
 
 from app.config import settings
@@ -64,7 +66,7 @@ async def init_db(db_path: str | None = None) -> None:
         await db.commit()
 
 
-async def get_db() -> aiosqlite.Connection:
+async def get_db() -> AsyncIterator[aiosqlite.Connection]:
     """FastAPI dependency: yields an aiosqlite connection.
 
     The connection is closed when the generator finishes.

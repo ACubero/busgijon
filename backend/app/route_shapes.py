@@ -141,8 +141,8 @@ async def discover_routes(line_id: int) -> tuple[list[dict], bool]:
     try:
         detail = _line_detail(await emtusa_client.get(f"lineas/lineas/{line_id}"))
         known = [int(t["idtrayecto"]) for t in detail.get("trayectos") or [] if t.get("idtrayecto")]
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("Detalle de la línea %s: %s", line_id, e)
     found: list[dict] = []
     limit = max([PROBE_MIN, *known]) + PROBE_GAP
     start = 1

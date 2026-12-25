@@ -266,8 +266,8 @@ async def poller_loop(interval: int = 30) -> None:
         except asyncio.CancelledError:
             logger.info("Poller cancelled")
             break
-        except Exception as e:
-            logger.error("Poller cycle error: %s", e, exc_info=True)
+        except Exception:
+            logger.exception("Poller cycle error")
 
     logger.info("Poller stopped")
 

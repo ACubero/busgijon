@@ -10,10 +10,10 @@ import contextlib
 
 from fastapi import FastAPI
 
+from app import route_shapes
 from app.config import settings
 from app.db import init_db
 from app.emtusa_client import emtusa_client
-from app import route_shapes
 from app.routers import alerts, proxy, push, routes
 
 

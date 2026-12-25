@@ -5,9 +5,9 @@ GET  /api/push/vapid-public — returns the public VAPID key for the frontend.
 """
 
 import json
+from typing import Annotated
 
 import aiosqlite
-
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -29,7 +29,7 @@ async def get_vapid_public_key() -> VapidPublicKeyResponse:
 
 @router.post("/subscribe", response_model=SubscriptionIdResponse)
 async def subscribe(
-    sub: PushSubscription, db: aiosqlite.Connection = Depends(get_db)
+    sub: PushSubscription, db: Annotated[aiosqlite.Connection, Depends(get_db)]
 ) -> JSONResponse:
     """Store a PushSubscription, upserting by endpoint URL.
 
