@@ -67,6 +67,7 @@ const state = {
   nearbyStops: [],
   linesMap: {}, // Cache de info de líneas
   userLocation: null,
+  testLocation: false, // true = ubicación fijada a mano en Ajustes, el GPS no la toca
   allArrivals: [],
   refreshCountdown: null,
   refreshSeconds: parseInt(localStorage.getItem("bus_refresh_interval") || "30"),
@@ -148,23 +149,7 @@ async function init() {
 
     setStopMarkers(state.nearbyStops, handleStopClick);
 
-    // Tracking continuo para auto-seguimiento de la parada más cercana (feature
-    // "siempre sé dónde estoy"). Solo se activa si la preferencia está activa
-    // (por defecto sí) y la pestaña Paradas la usará.
-    const autoLocateEnabled = localStorage.getItem("bus_auto_locate") !== "0";
-    if (autoLocateEnabled && navigator.geolocation) {
-      state._stopLocationWatch = watchUserLocation((coords) => {
-        state.userLocation = coords;
-        // Re-evaluar la pestaña Paradas si está activa
-        if (state.view === "stops") {
-          maybeAutoSelectNearestStop();
-        }
-        // Si hay mapa abierto, también mover el marker (mejor UX)
-        if (state.view === "map" && typeof setUserMarker === "function") {
-          setUserMarker(coords.lat, coords.lng);
-        }
-      });
-    }
+    startLocationWatch();
 
     hideSplash();
     setupEvents();
@@ -401,10 +386,10 @@ async function loadLinesDetail() {
  * @returns {Promise<void>}
  */
 async function refreshUserLocation(force = false) {
-  if (!navigator.geolocation) return;
+  if (!navigator.geolocation || state.testLocation) return;
   try {
     const coords = await getUserLocation({ force, timeout: 5000, strict: true });
-    if (coords) {
+    if (coords && !state.testLocation) {
       state.userLocation = coords;
       setUserMarker(coords.lat, coords.lng);
       if (state.allStops.length) {
@@ -428,6 +413,26 @@ async function refreshUserLocation(force = false) {
 }
 
 /**
+ * Seguimiento continuo de la posición, si la preferencia `bus_auto_locate`
+ * está activa (por defecto sí). Llamarla varias veces no duplica el watch.
+ */
+function startLocationWatch() {
+  if (state._stopLocationWatch || !navigator.geolocation) return;
+  if (localStorage.getItem("bus_auto_locate") === "0") return;
+  state._stopLocationWatch = watchUserLocation((coords) => {
+    if (state.testLocation) return;
+    state.userLocation = coords;
+    if (state.view === "stops") maybeAutoSelectNearestStop();
+    if (state.view === "map") setUserMarker(coords.lat, coords.lng);
+  });
+}
+
+function stopLocationWatch() {
+  state._stopLocationWatch?.();
+  state._stopLocationWatch = null;
+}
+
+/**
  * Maneja el ciclo de vida de la app (background/foreground).
  *  - Al pasar a background: pausa el watch continuo para ahorrar batería.
  *  - Al volver a primer plano: fuerza una lectura GPS nueva, recarga
@@ -446,30 +451,10 @@ function setupVisibilityHandlers() {
         loadBusPositions();
         if (typeof refreshStopsView === "function") refreshStopsView();
       });
-      // Reanudar el watch continuo si la preferencia está activa y NO hay
-      // uno ya en marcha (evita doble watch en visibilitychange disparado
-      // dos veces seguidas).
-      const autoLocateEnabled = localStorage.getItem("bus_auto_locate") !== "0";
-      if (autoLocateEnabled && navigator.geolocation && !state._stopLocationWatch) {
-        state._stopLocationWatch = watchUserLocation((coords) => {
-          state.userLocation = coords;
-          if (state.view === "stops") maybeAutoSelectNearestStop();
-          if (state.view === "map" && typeof setUserMarker === "function") {
-            setUserMarker(coords.lat, coords.lng);
-          }
-        });
-      }
+      startLocationWatch();
     } else if (document.visibilityState === "hidden") {
       // App va a background: pausar el watch continuo para ahorrar batería.
-      // Se reanudará cuando vuelva a ser visible (ver bloque anterior).
-      if (state._stopLocationWatch) {
-        try {
-          state._stopLocationWatch();
-        } catch (e) {
-          /* noop */
-        }
-        state._stopLocationWatch = null; // importante: SIEMPRE null para evitar doble watch al volver
-      }
+      stopLocationWatch();
     }
   });
 }
@@ -1100,6 +1085,7 @@ function setupSettings() {
     testLat.value = state.userLocation.lat.toFixed(6);
     testLng.value = state.userLocation.lng.toFixed(6);
   }
+  let shownLocation = `${testLat.value},${testLng.value}`;
 
   // Btn ubicación test rápida (ej: Plaza Mayor)
   btnTestLoc.addEventListener("click", () => {
@@ -1125,6 +1111,8 @@ function setupSettings() {
         "bus_auto_locate",
         autoLocateCheckbox.checked ? "1" : "0",
       );
+      if (autoLocateCheckbox.checked) startLocationWatch();
+      else stopLocationWatch();
     });
   }
 
@@ -1155,7 +1143,7 @@ function setupSettings() {
 
   document
     .getElementById("btn-apply-settings")
-    .addEventListener("click", () => {
+    .addEventListener("click", async () => {
       const newRadius = RADIUS_STEPS[parseInt(range.value)];
       state.radiusMeters = newRadius;
       localStorage.setItem("bus_radius", String(newRadius));
@@ -1177,16 +1165,19 @@ function setupSettings() {
       localStorage.setItem("bus_time_color_yellow", String(yellow));
       setTimeColorThresholds(green, yellow);
 
-      // Test location override
-      const tLat = parseFloat(document.getElementById("test-lat").value);
-      const tLng = parseFloat(document.getElementById("test-lng").value);
-      if (
-        !isNaN(tLat) &&
-        !isNaN(tLng) &&
-        (tLat !== state.userLocation?.lat || tLng !== state.userLocation?.lng)
-      ) {
-        state.userLocation = { lat: tLat, lng: tLng };
-        setUserMarker(tLat, tLng);
+      // Ubicación de prueba: solo si el usuario ha editado los campos. Fija la
+      // posición y el GPS deja de actualizarla; se quita dejándolos vacíos.
+      if (`${testLat.value},${testLng.value}` !== shownLocation) {
+        shownLocation = `${testLat.value},${testLng.value}`;
+        const lat = parseFloat(testLat.value);
+        const lng = parseFloat(testLng.value);
+        state.testLocation = !isNaN(lat) && !isNaN(lng);
+        if (state.testLocation) {
+          state.userLocation = { lat, lng };
+          setUserMarker(lat, lng);
+        } else {
+          await refreshUserLocation(true);
+        }
       }
 
       // Tema
