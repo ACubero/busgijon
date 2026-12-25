@@ -36,6 +36,7 @@ import {
   groupArrivals,
   showLoading,
   renderLoadError,
+  fixText,
   updateRefreshBadge,
   showFilterChip,
   clearFilterChip,
@@ -1996,7 +1997,7 @@ function setupTransferUI() {
       const l = state.linesMap[code];
       const opt = document.createElement("option");
       opt.value = code;
-      opt.textContent = `L${code} - ${l.name}`;
+      opt.textContent = `L${code} - ${fixText(l.name || "")}`;
       select.appendChild(opt);
     });
   };
@@ -2025,7 +2026,7 @@ function setupTransferUI() {
 
           const opt = document.createElement("option");
           opt.value = code;
-          opt.textContent = `L${code} - ${name}`;
+          opt.textContent = `L${code} - ${fixText(name || "")}`;
           select.appendChild(opt);
         });
 
@@ -2051,7 +2052,7 @@ function setupTransferUI() {
     input.parentElement.classList.add("hidden");
     selDiv.classList.remove("hidden");
     selDiv.querySelector(".stop-tag").textContent = `#${stop.idparada}`;
-    selDiv.querySelector(".stop-name").textContent = stop.descripcion;
+    selDiv.querySelector(".stop-name").textContent = fixText(stop.descripcion);
 
     populateLines(select, stop.idparada);
     checkReady();
@@ -2153,6 +2154,7 @@ function setupScheduleUI() {
   let currentLine = null;
   let currentRoute = null;
   let routeStops = [];
+  let lineRoutes = [];
   let expeditions = [];
 
   const populateLines = async () => {
@@ -2178,7 +2180,7 @@ function setupScheduleUI() {
         const l = sorted[i];
         const opt = document.createElement("option");
         opt.value = l.idlinea;
-        opt.textContent = `L${l.codigo} - ${l.descripcion || l.nombre || "Sin nombre"}`;
+        opt.textContent = `L${l.codigo} - ${fixText(l.descripcion || l.nombre || "") || "Sin nombre"}`;
         lSelect.appendChild(opt);
       }
     } catch (e) {
@@ -2205,25 +2207,29 @@ function setupScheduleUI() {
       pdfLink.textContent = `Ver recorrido y horarios oficiales L${String(code).trim()} (PDF)`;
     }
 
+    currentLine = lineId;
+    currentRoute = null;
     if (!lineId) return;
 
-    currentLine = lineId;
     rSelect.innerHTML = '<option value="">Cargando trayectos...</option>';
     lGroup.classList.remove("hidden");
 
     try {
       const detail = await getLineDetail(lineId);
-      const trayectos = detail.trayectos || [];
+      if (lineId !== currentLine) return;
+      lineRoutes = detail.trayectos || [];
       rSelect.innerHTML = '<option value="">Selecciona Trayecto</option>';
-      trayectos.forEach((t) => {
+      lineRoutes.forEach((t) => {
         const opt = document.createElement("option");
         opt.value = t.idtrayecto;
-        opt.textContent = (t.descripcion || t.destino) + (t.noCirculaHoy ? " (no circula hoy)" : "");
+        opt.textContent = fixText(t.descripcion || t.destino || "") + (t.noCirculaHoy ? " (no circula hoy)" : "");
         rSelect.appendChild(opt);
       });
     } catch (err) {
       console.error(err);
-      rSelect.innerHTML = "<option>Error</option>";
+      if (lineId !== currentLine) return;
+      rSelect.innerHTML = '<option value="">No se pudo cargar. Elige otra vez la línea</option>';
+      lSelect.value = "";
     }
   });
 
@@ -2233,19 +2239,18 @@ function setupScheduleUI() {
     sGroup.classList.add("hidden");
     resultsDiv.classList.add("hidden");
 
+    currentRoute = routeId;
     if (!routeId) return;
 
-    currentRoute = routeId;
+    const lineId = currentLine;
+    const stale = () => routeId !== currentRoute || lineId !== currentLine;
     sSelect.innerHTML = '<option value="">Cargando paradas...</option>';
     sGroup.classList.remove("hidden");
 
     try {
-      // Fetch Stops & Expeditions
-      const detail = await getLineDetail(currentLine);
-      const route = detail.trayectos.find((t) => t.idtrayecto == routeId);
-      expeditions = route?.expediciones || [];
-
-      const stopsData = await getRouteStops(currentLine, routeId);
+      const stopsData = await getRouteStops(lineId, routeId);
+      if (stale()) return;
+      expeditions = lineRoutes.find((t) => t.idtrayecto == routeId)?.expediciones || [];
       routeStops = Array.isArray(stopsData)
         ? stopsData
         : stopsData.paradas || [];
@@ -2255,12 +2260,14 @@ function setupScheduleUI() {
         const id = s.idParada || s.idparada || s.id;
         const opt = document.createElement("option");
         opt.value = id;
-        opt.textContent = `${idx + 1}. ${s.descripcion} (#${id})`;
+        opt.textContent = `${idx + 1}. ${fixText(s.descripcion || "")} (#${id})`;
         sSelect.appendChild(opt);
       });
     } catch (err) {
       console.error(err);
-      sSelect.innerHTML = "<option>Error</option>";
+      if (stale()) return;
+      sSelect.innerHTML = '<option value="">No se pudo cargar. Elige otra vez el trayecto</option>';
+      rSelect.value = "";
     }
   });
 
@@ -2280,10 +2287,7 @@ function setupScheduleUI() {
     );
     if (idx === -1) return;
 
-    // Estimate offset: look for 'minutos' property or fallback
-    // API might return 'minutos' in 'Llegadas', but here we have static list.
-    // Usually static list has distances or minutes from header.
-    // Let's check a sample property if exists, else 2 min * index.
+    // Sin el dato de la API se estiman 2 min por parada
     const stopInfo = routeStops[idx];
     let minutesOffset = stopInfo.minutosDesdeCabecera ?? idx * 2;
 
@@ -2291,10 +2295,8 @@ function setupScheduleUI() {
     const upcoming = [];
 
     expeditions.forEach((exp) => {
-      // exp.horaIni is "YYYY-MM-DD HH:MM:SS"
-      // We can parse it.
-      const tStr = exp.horaIni.replace(" ", "T");
-      const depTime = new Date(tStr);
+      if (!exp.horaIni) return;
+      const depTime = new Date(exp.horaIni.replace(" ", "T")); // "YYYY-MM-DD HH:MM:SS"
 
       // Add offset
       const arrTime = new Date(depTime.getTime() + minutesOffset * 60000);
@@ -2316,21 +2318,16 @@ function setupScheduleUI() {
 
     if (times.length === 0) {
       listDiv.innerHTML =
-        "<div class='arrival-row'>No hay más servicios hoy.</div>";
+        "<p class='schedule-empty'>No hay más servicios hoy.</p>";
       return;
     }
 
     times.forEach((t) => {
       const row = document.createElement("div");
-      row.className = "arrival-row compact";
-      row.style.background = "var(--bg-input)";
-      row.style.marginBottom = "4px";
+      row.className = "schedule-row";
       row.innerHTML = `
-             <div class="arrival-time-box" style="display:flex; justify-content:space-between; width:100%">
-                <span class="arrival-min t-later" style="font-size:1.1rem">${t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                <span style="font-size:0.8rem; color:var(--text-secondary); align-self:center;">(desde cabecera +${offset}min)</span>
-             </div>
-          `;
+        <strong>${t.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}</strong>
+        <span>${offset} min desde la cabecera</span>`;
       listDiv.appendChild(row);
     });
   };

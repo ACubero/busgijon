@@ -81,10 +81,10 @@ const ROUTE_PROBE_GAP = 8;
 const ROUTE_PROBE_MIN = 24;
 const ROUTE_PROBE_MAX_ID = 200;
 
-async function discoverAllRoutes(lineId, knownIds = []) {
+async function discoverAllRoutes(lineId) {
   if (allRoutesCache.has(lineId)) return allRoutesCache.get(lineId);
   const found = [];
-  let limit = Math.max(ROUTE_PROBE_MIN, ...knownIds) + ROUTE_PROBE_GAP;
+  let limit = ROUTE_PROBE_MIN + ROUTE_PROBE_GAP;
   for (let start = 1; start <= limit && start <= ROUTE_PROBE_MAX_ID; start += ROUTE_PROBE_BATCH) {
     const ids = Array.from({ length: ROUTE_PROBE_BATCH }, (_, i) => start + i);
     const results = await Promise.allSettled(ids.map((id) => getRouteStops(lineId, id)));
@@ -126,17 +126,18 @@ export async function getLineDetail(lineId) {
   const data = await apiGet(`lineas/lineas/${lineId}`);
   const detail = data["0"] || data;
   const today = Array.isArray(detail.trayectos) ? detail.trayectos : [];
-  try {
-    const todayIds = new Set(today.map((t) => String(t.idtrayecto)));
-    const knownIds = today.map((t) => Number(t.idtrayecto)).filter(Number.isFinite);
-    const extra = (await discoverAllRoutes(lineId, knownIds))
-      .filter((t) => !todayIds.has(String(t.idtrayecto)))
-      .map(({ paradas, ...t }) => ({ ...t, expediciones: [], noCirculaHoy: true }));
-    detail.trayectos = [...today, ...extra].sort((a, b) => a.idtrayecto - b.idtrayecto);
-  } catch (e) {
-    console.warn("[API] No se pudieron descubrir todos los trayectos", e);
-  }
-  return detail;
+  // Los de otros días son un añadido: si el backend aún los calcula, no esperar
+  const all = await Promise.race([
+    getLineRoutes(lineId).catch(() => []),
+    new Promise((resolve) => setTimeout(resolve, 4000, [])),
+  ]);
+  const todayIds = new Set(today.map((t) => String(t.idtrayecto)));
+  const extra = all
+    .filter((t) => !todayIds.has(String(t.idtrayecto)))
+    .map(({ idtrayecto, descripcion, destino }) => ({
+      idtrayecto, descripcion, destino, expediciones: [], noCirculaHoy: true,
+    }));
+  return { ...detail, trayectos: [...today, ...extra].sort((a, b) => a.idtrayecto - b.idtrayecto) };
 }
 
 /** Obtener paradas de un trayecto */
