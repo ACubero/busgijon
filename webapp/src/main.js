@@ -123,6 +123,11 @@ setTimeColorThresholds(state.timeColorGreen, state.timeColorYellow);
 async function init() {
   const splashStatus = document.getElementById("splash-status");
 
+  document.documentElement.style.setProperty(
+    "--base-font-size",
+    `${localStorage.getItem("bus_font_size") || "18"}px`,
+  );
+
   try {
     splashStatus.textContent = "Obteniendo tu ubicación...";
     state.userLocation = await getUserLocation({ force: true });
@@ -160,13 +165,6 @@ async function init() {
     loadBusPositions();    // Non-blocking, best-effort
 
     startAutoRefresh();
-
-    // Aplicar tamaño de letra guardado
-    const savedFontSize = localStorage.getItem("bus_font_size") || "18";
-    document.documentElement.style.setProperty(
-      "--base-font-size",
-      savedFontSize + "px",
-    );
   } catch (err) {
     console.error("Error inicializando:", err);
     splashStatus.textContent = "Error al conectar. Recarga la página.";
