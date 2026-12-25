@@ -104,11 +104,19 @@ class EmtusaClient:
         # Refresh 60 seconds before expiry
         self._token_expiry = time.time() + max(expires_in - 60, 60)
 
+    @staticmethod
+    async def _request(client: httpx.AsyncClient, endpoint: str, headers: dict) -> httpx.Response:
+        try:
+            return await client.get(endpoint, headers=headers)
+        except httpx.RequestError as e:
+            raise EmtusaError(502, f"EMTUSA unreachable ({type(e).__name__})") from e
+
     async def get(self, endpoint: str) -> dict | list:
         """Make an authenticated GET to an EMTUSA endpoint.
 
-        Returns the parsed JSON response. Raises EmtusaError on 5xx upstream
-        or 401 after a token-refresh retry, and 400 if the endpoint is not allowed.
+        Returns the parsed JSON response. Raises EmtusaError: 400 if the endpoint
+        is not allowed, 401 after a token-refresh retry, 502 on upstream 5xx or
+        network errors, and the upstream status on any other 4xx.
         """
         if not _ALLOWED_ENDPOINT.fullmatch(endpoint):
             raise EmtusaError(400, "Endpoint not allowed")
@@ -117,7 +125,7 @@ class EmtusaClient:
         client = await self._get_client()
         headers = {"Authorization": f"Bearer {token}"}
 
-        resp = await client.get(endpoint, headers=headers)
+        resp = await self._request(client, endpoint, headers)
 
         # If 401, try refreshing token once and retry
         if resp.status_code == 401:
@@ -125,14 +133,14 @@ class EmtusaClient:
             self._token_expiry = 0.0
             token = await self._ensure_token()
             headers = {"Authorization": f"Bearer {token}"}
-            resp = await client.get(endpoint, headers=headers)
+            resp = await self._request(client, endpoint, headers)
 
         if resp.status_code >= 500:
             raise EmtusaError(502, f"EMTUSA returned {resp.status_code}")
         if resp.status_code == 401:
             raise EmtusaError(401, "Token refresh failed after retry")
-
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            raise EmtusaError(resp.status_code, f"EMTUSA returned {resp.status_code}")
 
         # EMTUSA serves JSON with non-UTF-8 bytes (likely Latin-1/ISO-8859-1
         # with Spanish accents). Decode raw bytes then parse JSON manually

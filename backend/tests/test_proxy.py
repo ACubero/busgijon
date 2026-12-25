@@ -217,3 +217,17 @@ async def test_unexpected_error_is_generic(mock_emtusa):
         resp = await client.get("/api/emtusa/paradas/parada/46")
     assert resp.status_code == 502
     assert "detalle interno" not in resp.text
+
+
+@pytest.mark.parametrize("handler,expected", [
+    (_fail_with(404), 404),
+    (_fail_with(400), 400),
+    (_fail_with(503), 502),
+    (_network_down, 502),
+])
+async def test_upstream_status_is_preserved_for_4xx(handler, expected):
+    """Un 404 de EMTUSA no es una caída del proxy: el frontend los trata distinto."""
+    with patch("app.routers.proxy.emtusa_client", _client_with(handler)):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.get("/api/emtusa/paradas/parada/99999")
+    assert resp.status_code == expected
