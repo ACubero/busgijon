@@ -229,7 +229,8 @@ export function renderArrivals(groups, onRowClick, opts = {}) {
     .join("");
 
   if (onRowClick) {
-    container.querySelectorAll(".arrival-row[data-idx]").forEach((el) => {
+    // En grupos de varias paradas el data-idx está en cada sub-fila, no en la tarjeta
+    container.querySelectorAll("[data-idx]:not(.alert-btn)").forEach((el) => {
       el.addEventListener("click", (e) => {
         if (e.target.closest(".fav-btn, .alert-btn")) return;
         const idx = parseInt(el.dataset.idx);
