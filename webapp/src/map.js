@@ -5,6 +5,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "leaflet-rotate";
+import { escapeHtml, safeText } from "./ui.js";
 
 let map = null;
 let userMarker = null;
@@ -15,13 +16,6 @@ let routesLayer = null;
 let routesRenderer = null;
 const ROUTE_STOP_COLOR = "#ffd400";
 const ROUTE_STOP_BORDER = "#111";
-
-// Elimina caracteres fuera del rango latino (corrupción en BD de EMTUSA)
-// Mantiene: ASCII imprimible + Latin-1 Supplement + Latin Extended (acentos, ñ, etc.)
-function fixText(str) {
-  if (!str) return str;
-  return str.replace(/[^\x20-\x7E\u00A0-\u024F]/g, "").trim();
-}
 
 // ============================================
 // SVG Icons
@@ -54,7 +48,7 @@ function createBusSvg(lineCode, color) {
     </defs>
     <g filter="url(#bds)">
       <circle cx="20" cy="20" r="17" fill="${color}" stroke="#fff" stroke-width="2"/>
-      <text x="20" y="21" text-anchor="middle" dominant-baseline="central" font-family="Inter,system-ui,sans-serif" font-size="${lineCode.length > 2 ? "9" : "11"}" font-weight="800" fill="${textColor}">${lineCode}</text>
+      <text x="20" y="21" text-anchor="middle" dominant-baseline="central" font-family="Inter,system-ui,sans-serif" font-size="${lineCode.length > 2 ? "9" : "11"}" font-weight="800" fill="${textColor}">${escapeHtml(lineCode)}</text>
       <!-- Small bus icon at bottom -->
       <rect x="13" y="29" width="14" height="6" rx="1.5" fill="rgba(255,255,255,0.3)"/>
       <circle cx="16" cy="35" r="1" fill="rgba(255,255,255,0.5)"/>
@@ -163,8 +157,8 @@ export function setStopMarkers(stops, onStopClick) {
       const div = document.createElement("div");
       div.className = "popup-content";
       div.innerHTML = `
-          <div class="popup-name">${fixText(stop.descripcion)}</div>
-          <div class="popup-id">Parada #${stop.idparada}</div>
+          <div class="popup-name">${safeText(stop.descripcion)}</div>
+          <div class="popup-id">Parada #${escapeHtml(stop.idparada)}</div>
         `;
       return div;
     });
@@ -208,16 +202,16 @@ export function setBusMarkers(buses) {
       .bindPopup(`
         <div class="popup-content">
           <div class="popup-header">
-            <span class="popup-badge" style="background:${color}">L${code}</span>
+            <span class="popup-badge" style="background:${color}">L${escapeHtml(code)}</span>
           </div>
           <div class="popup-dest">
             <span class="popup-label">Hacia</span>
-            <span class="popup-dest-value">${fixText(bus.destination) || "Sin destino"}</span>
+            <span class="popup-dest-value">${safeText(bus.destination) || "Sin destino"}</span>
           </div>
           ${bus.lineName ? `
           <div class="popup-route">
             <span class="popup-label">Línea</span>
-            <span class="popup-route-value">${fixText(bus.lineName)}</span>
+            <span class="popup-route-value">${safeText(bus.lineName)}</span>
           </div>` : ""}
         </div>
       `);
@@ -256,7 +250,7 @@ export function setRouteLines(lines) {
       opacity: 1,
       dashArray: Number(r.direccion) === 2 ? "12 10" : null,
     })
-      .bindTooltip(`L${code} → ${fixText(r.destino) || ""}`, { sticky: true, className: "route-tooltip" })
+      .bindTooltip(`L${code} → ${safeText(r.destino) || ""}`, { sticky: true, className: "route-tooltip" })
       .addTo(routesLayer);
   });
   const stops = new Map();
@@ -281,7 +275,7 @@ export function setRouteLines(lines) {
       fillOpacity: 1,
     })
       .bindTooltip(
-        `<b>${fixText(st.nombre) || "Parada"}</b>${st.id != null ? ` · #${st.id}` : ""}<br>${[...codes].map((c) => `L${c}`).join(" · ")}${terminal ? " · cabecera" : ""}`,
+        `<b>${safeText(st.nombre) || "Parada"}</b>${st.id != null ? ` · #${escapeHtml(st.id)}` : ""}<br>${[...codes].map((c) => `L${c}`).join(" · ")}${terminal ? " · cabecera" : ""}`,
         { className: "route-tooltip", direction: "top", offset: [0, -6] },
       )
       .addTo(routesLayer);

@@ -9,6 +9,22 @@ export function fixText(str) {
   return str.replace(/[^\x20-\x7E\u00A0-\u024F]/g, "").trim();
 }
 
+export function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const escapeAttr = escapeHtml;
+
+/** Texto externo (API, alertas) limpio y listo para insertar con innerHTML. */
+export function safeText(str) {
+  return escapeHtml(fixText(str));
+}
+
 // Colores fallback por línea
 const LINE_COLORS = [
   "#ef4444",
@@ -155,18 +171,18 @@ export function renderArrivals(groups, onRowClick, opts = {}) {
 
         return `
         <div class="arrival-row" data-idx="${idx}">
-          <div class="arrival-badge" style="background:${color};color:${textColor};grid-row:3 / 5">L${a.lineId}</div>
-          <div class="arrival-direction"><span class="arrival-stop-arrow" aria-hidden="true">→</span>${fixText(a.direction)}</div>
+          <div class="arrival-badge" style="background:${color};color:${textColor};grid-row:3 / 5">L${escapeHtml(a.lineId)}</div>
+          <div class="arrival-direction"><span class="arrival-stop-arrow" aria-hidden="true">→</span>${safeText(a.direction)}</div>
           <div class="arrival-time-box" style="grid-row:3 / 5">
             <div class="arrival-min ${timeClass}">${timeText}</div>
           </div>
           <div class="arrival-meta-row" style="grid-row:3">
-            <span class="arrival-stop-badge" style="background:${color};color:${textColor}">${a.stopId}</span>
+            <span class="arrival-stop-badge" style="background:${color};color:${textColor}">${escapeHtml(a.stopId)}</span>
             ${distText ? `<span class="arrival-dist">(${distText})</span>` : ""}
           </div>
-          <div class="arrival-stop-name" style="grid-row:4">${fixText(a.stopName)}</div>
+          <div class="arrival-stop-name" style="grid-row:4">${safeText(a.stopName)}</div>
           <div class="arrival-actions" style="grid-row:5">
-            <button class="fav-btn${isFav ? " active" : ""}" data-stop-id="${a.stopId}" aria-label="${isFav ? "Quitar de favoritos" : "Añadir a favoritos"}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
+            <button class="fav-btn${isFav ? " active" : ""}" data-stop-id="${escapeAttr(a.stopId)}" aria-label="${isFav ? "Quitar de favoritos" : "Añadir a favoritos"}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
             <button class="alert-btn" data-idx="${idx}" aria-label="Crear alerta"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
           </div>
         </div>`;
@@ -189,15 +205,15 @@ export function renderArrivals(groups, onRowClick, opts = {}) {
 
         itemParts.push(`
           <div class="arrival-meta-row${sep}" style="grid-row:${metaRow}" data-idx="${idx}">
-            <span class="arrival-stop-badge" style="background:${color};color:${textColor}">${a.stopId}</span>
+            <span class="arrival-stop-badge" style="background:${color};color:${textColor}">${escapeHtml(a.stopId)}</span>
             ${distText ? `<span class="arrival-dist">(${distText})</span>` : ""}
           </div>
-          <div class="arrival-stop-name" style="grid-row:${metaRow + 1}" data-idx="${idx}">${fixText(a.stopName)}</div>
+          <div class="arrival-stop-name" style="grid-row:${metaRow + 1}" data-idx="${idx}">${safeText(a.stopName)}</div>
           <div class="arrival-time-box" style="grid-row:${metaRow} / ${metaRow + 3}" data-idx="${idx}">
             <div class="arrival-min ${timeClass}">${timeText}</div>
           </div>
           <div class="arrival-actions" style="grid-row:${metaRow + 2}" data-idx="${idx}">
-            <button class="fav-btn${isFav ? " active" : ""}" data-stop-id="${a.stopId}" aria-label="${isFav ? "Quitar de favoritos" : "Añadir a favoritos"}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
+            <button class="fav-btn${isFav ? " active" : ""}" data-stop-id="${escapeAttr(a.stopId)}" aria-label="${isFav ? "Quitar de favoritos" : "Añadir a favoritos"}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
             <button class="alert-btn" data-idx="${idx}" aria-label="Crear alerta"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
           </div>`);
       });
@@ -205,8 +221,8 @@ export function renderArrivals(groups, onRowClick, opts = {}) {
 
       return `
         <div class="arrival-row" style="grid-template-rows: auto auto repeat(${n * 3}, auto)">
-          <div class="arrival-badge" style="background:${color};color:${textColor};grid-row:3 / ${3 + n * 3};align-self:center">L${first.lineId}</div>
-          <div class="arrival-direction"><span class="arrival-stop-arrow" aria-hidden="true">→</span>${fixText(first.direction)}</div>
+          <div class="arrival-badge" style="background:${color};color:${textColor};grid-row:3 / ${3 + n * 3};align-self:center">L${escapeHtml(first.lineId)}</div>
+          <div class="arrival-direction"><span class="arrival-stop-arrow" aria-hidden="true">→</span>${safeText(first.direction)}</div>
           ${items}
         </div>`;
     })
@@ -281,7 +297,7 @@ export function showFilterChip(stopName, stopId, onClear) {
   const container = document.getElementById("filter-chip-container");
   container.innerHTML = `
     <div class="filter-chip">
-      <span class="filter-chip-text"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Filtrando: <strong>${stopName}</strong> #${stopId}</span>
+      <span class="filter-chip-text"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Filtrando: <strong>${safeText(stopName)}</strong> #${escapeHtml(stopId)}</span>
       <button class="filter-chip-close" aria-label="Quitar filtro"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>`;
   container
@@ -309,7 +325,7 @@ export function renderTransferResults(results, containerId, onSelect) {
     results.forEach((stop) => {
       const div = document.createElement("div");
       div.className = "search-result-item";
-      div.innerHTML = `<strong>#${stop.idparada}</strong> ${stop.descripcion}`;
+      div.innerHTML = `<strong>#${escapeHtml(stop.idparada)}</strong> ${safeText(stop.descripcion)}`;
       div.addEventListener("click", () => {
         onSelect(stop);
         container.classList.add("hidden");
@@ -375,9 +391,9 @@ export function renderTransferDashboard(arrivals1, arrivals2, config, onExit) {
       content = `<div class="status-msg small">Sin datos (API)</div>`;
     } else if (filtered.length === 0) {
       if (isOrigin && minDepMinutes !== null) {
-        content = `<div class="status-msg small">No hay buses después de ${config.departureTime} (aún)</div>`;
+        content = `<div class="status-msg small">No hay buses después de ${escapeHtml(config.departureTime)} (aún)</div>`;
       } else {
-        content = `<div class="status-msg small">Sin buses de L${lineFilter}</div>`;
+        content = `<div class="status-msg small">Sin buses de L${escapeHtml(lineFilter)}</div>`;
       }
     } else {
       content = filtered
@@ -416,8 +432,8 @@ export function renderTransferDashboard(arrivals1, arrivals2, config, onExit) {
           <div class="arrival-row compact" style="display:flex; flex-direction:column; align-items:stretch;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <div class="arrival-badges">
-                <div class="arrival-badge" style="background:${color};color:${textColor}">L${a.lineId}</div>
-                <span style="font-size:0.9rem; margin-left:8px;">${a.direction}</span>
+                <div class="arrival-badge" style="background:${color};color:${textColor}">L${escapeHtml(a.lineId)}</div>
+                <span style="font-size:0.9rem; margin-left:8px;">${safeText(a.direction)}</span>
               </div>
               <div class="arrival-time-box" style="text-align:right;">
                 ${timeBadge}
@@ -441,15 +457,15 @@ export function renderTransferDashboard(arrivals1, arrivals2, config, onExit) {
     <div class="transfer-dash">
       <div class="transfer-dash-header">
         <div class="transfer-route-summ">
-          <div class="route-step">1. ${config.stop1.descripcion || "Origen"}</div>
+          <div class="route-step">1. ${safeText(config.stop1.descripcion) || "Origen"}</div>
           <div class="route-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M19 12l-7 7-7-7"/></svg> <span style="font-size:0.7em">${travelTime}m (Bus) + ${walkTime}m (Pie)</span></div>
-          <div class="route-step">2. ${config.stop2.descripcion || "Destino"}</div>
+          <div class="route-step">2. ${safeText(config.stop2.descripcion) || "Destino"}</div>
         </div>
         <button id="btn-exit-transfer" class="btn-xs btn-outline">Salir</button>
       </div>
       
-      ${renderSection(arrivals1, config.line1, `ORIGEN: ${config.stop1.descripcion || config.stop1.idparada}`, true)}
-      ${renderSection(arrivals2, config.line2, `DESTINO: ${config.stop2.descripcion || config.stop2.idparada}`, false)}
+      ${renderSection(arrivals1, config.line1, `ORIGEN: ${safeText(config.stop1.descripcion) || escapeHtml(config.stop1.idparada)}`, true)}
+      ${renderSection(arrivals2, config.line2, `DESTINO: ${safeText(config.stop2.descripcion) || escapeHtml(config.stop2.idparada)}`, false)}
     </div>
   `;
 
@@ -484,12 +500,12 @@ export function showAlertDialog(arrival, onConfirm) {
   dialog.innerHTML = `
     <div class="alert-dialog-content">
       <div class="alert-dialog-header">
-        <span class="arrival-badge" style="background:${color};color:${textColor}">L${arrival.lineId}</span>
-        <span class="alert-dialog-direction">${fixText(arrival.direction)}</span>
+        <span class="arrival-badge" style="background:${color};color:${textColor}">L${escapeHtml(arrival.lineId)}</span>
+        <span class="alert-dialog-direction">${safeText(arrival.direction)}</span>
         <button class="alert-dialog-close" aria-label="Cerrar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="alert-dialog-body">
-        <p class="alert-dialog-stop"><strong>${fixText(arrival.stopName)}</strong> (#${arrival.stopId})</p>
+        <p class="alert-dialog-stop"><strong>${safeText(arrival.stopName)}</strong> (#${escapeHtml(arrival.stopId)})</p>
         <label class="settings-label">Avisarme cuando el bus esté a</label>
         <div class="alert-threshold-row">
           <input type="range" id="alert-threshold" class="settings-range" min="1" max="30" step="1" value="5" />
@@ -559,28 +575,28 @@ export function renderAlertsList(alerts, onDelete) {
       const textColor = getTextColor(color);
       // Bloques opcionales: solo se renderizan si el dato está presente
       const lineNameBlock = alert.lineName
-        ? `<div class="alert-item-line-name">${fixText(alert.lineName)}</div>`
+        ? `<div class="alert-item-line-name">${safeText(alert.lineName)}</div>`
         : "";
       const relativeTime = formatRelativeTime(alert.createdAt);
       const metaBlock = relativeTime
         ? `<div class="alert-item-meta">Creada ${relativeTime}</div>`
         : "";
       return `
-      <div class="alert-item" data-alert-id="${alert.id}">
-        <div class="alert-item-badge" style="background:${color};color:${textColor}">L${alert.lineId}</div>
+      <div class="alert-item" data-alert-id="${escapeAttr(alert.id)}">
+        <div class="alert-item-badge" style="background:${color};color:${textColor}">L${escapeHtml(alert.lineId)}</div>
         <div class="alert-item-info">
           <div class="alert-item-header">
-            <div class="alert-item-direction">${fixText(alert.direction)}</div>
+            <div class="alert-item-direction">${safeText(alert.direction)}</div>
             <span class="alert-item-threshold">${alert.thresholdMinutes} min</span>
           </div>
           ${lineNameBlock}
           <div class="alert-item-stop-row">
-            <span class="alert-item-stop-id" style="background:${color};color:${textColor};border:1px solid ${textColor}">${alert.stopId}</span>
-            <span class="alert-item-stop-name">${fixText(alert.stopName)}</span>
+            <span class="alert-item-stop-id" style="background:${color};color:${textColor};border:1px solid ${textColor}">${escapeHtml(alert.stopId)}</span>
+            <span class="alert-item-stop-name">${safeText(alert.stopName)}</span>
           </div>
           ${metaBlock}
         </div>
-        <button class="alert-item-delete" data-alert-id="${alert.id}" aria-label="Eliminar alerta">
+        <button class="alert-item-delete" data-alert-id="${escapeAttr(alert.id)}" aria-label="Eliminar alerta">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>`;
@@ -722,7 +738,7 @@ export function renderStopsSuggestions(stops, onPick) {
       (s) => `
       <div class="stops-suggestion-item" role="option" data-stop-id="${escapeAttr(String(s.idparada))}">
         <span class="stops-suggestion-id">${escapeHtml(String(s.idparada))}</span>
-        <span class="stops-suggestion-name">${escapeHtml(fixText(s.descripcion) || "")}</span>
+        <span class="stops-suggestion-name">${safeText(s.descripcion)}</span>
       </div>`,
     )
     .join("");
@@ -1019,18 +1035,4 @@ function chipClassForMinutes(minutes) {
   if (minutes <= timeColorThresholds.green) return "stop-group__chip--success";
   if (minutes <= timeColorThresholds.yellow) return "stop-group__chip--warning";
   return "stop-group__chip--accent";
-}
-
-// --- Helpers locales de escapado HTML (la cabecera se inyecta con innerHTML) ---
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str);
 }
