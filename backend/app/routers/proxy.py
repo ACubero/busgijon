@@ -5,10 +5,14 @@ forwards requests transparently. Returns 502 when EMTUSA is unreachable,
 401 when token refresh fails.
 """
 
+import logging
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.emtusa_client import EmtusaError, emtusa_client
+
+logger = logging.getLogger("busgijon.proxy")
 
 router = APIRouter(prefix="/api/emtusa", tags=["proxy"])
 
@@ -28,8 +32,6 @@ async def proxy_emtusa(path: str) -> JSONResponse:
             status_code=e.status,
             content={"error": e.detail},
         )
-    except Exception as e:
-        return JSONResponse(
-            status_code=502,
-            content={"error": f"Proxy error: {e!s}"},
-        )
+    except Exception:
+        logger.exception("Proxy error for %s", path)
+        return JSONResponse(status_code=502, content={"error": "Proxy error"})

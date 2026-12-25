@@ -6,12 +6,17 @@ to prevent concurrent token refresh requests (single-flight pattern).
 """
 
 import asyncio
+import json
+import logging
 import re
 import time
 
 import httpx
 
 from app.config import settings
+
+# httpx registra a nivel INFO la URL completa, y la del login lleva la contraseña.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # Solo rutas relativas de los recursos públicos: una URL absoluta haría que httpx
 # ignorase base_url y enviara el token de EMTUSA a un host ajeno.
@@ -79,17 +84,22 @@ class EmtusaClient:
         }
         headers = {"Authorization": settings.emtusa_auth_basic}
 
-        resp = await client.post("login", params=params, headers=headers)
+        # La URL lleva la contraseña: ningún error de esta petición debe propagarla.
+        try:
+            resp = await client.post("login", params=params, headers=headers)
+        except httpx.RequestError as e:
+            raise EmtusaError(502, f"EMTUSA auth unreachable ({type(e).__name__})") from None
 
         if resp.status_code == 401:
             raise EmtusaError(401, "Token refresh failed — invalid credentials")
-        if resp.status_code >= 500:
-            raise EmtusaError(502, "EMTUSA auth endpoint unavailable")
+        if resp.status_code >= 400:
+            raise EmtusaError(502, f"EMTUSA auth failed with status {resp.status_code}")
 
-        resp.raise_for_status()
         data = resp.json()
+        if not data.get("access_token"):
+            raise EmtusaError(502, "EMTUSA auth returned no token")
 
-        self._token = data.get("access_token")
+        self._token = data["access_token"]
         expires_in = data.get("expires_in", 3600)
         # Refresh 60 seconds before expiry
         self._token_expiry = time.time() + max(expires_in - 60, 60)
@@ -132,7 +142,6 @@ class EmtusaClient:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             text = raw.decode("latin-1")
-        import json
         return json.loads(text)
 
     async def close(self) -> None:

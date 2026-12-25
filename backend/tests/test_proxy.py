@@ -177,3 +177,43 @@ async def test_client_rejects_endpoints_outside_emtusa(endpoint):
 async def test_client_allows_endpoints_used_by_the_app(endpoint):
     client = _client_with(lambda request: httpx.Response(200, json={"path": request.url.path}))
     assert await client.get(endpoint) == {"path": f"/emtusasiri/{endpoint}"}
+
+
+def _fail_with(status):
+    return lambda request: httpx.Response(status, json={})
+
+
+def _network_down(request):
+    raise httpx.ConnectError("boom", request=request)
+
+
+def _login_without_token(request):
+    return httpx.Response(200, json={"error": "x"})
+
+
+@pytest.mark.parametrize("handler", [
+    _fail_with(400), _fail_with(401), _fail_with(403), _fail_with(500),
+    _network_down, _login_without_token,
+])
+async def test_login_errors_never_expose_credentials(handler, monkeypatch, caplog):
+    """La respuesta y los logs no contienen usuario ni contraseña si falla el login."""
+    monkeypatch.setattr(settings, "emtusa_auth_user", "usuario-secreto")
+    monkeypatch.setattr(settings, "emtusa_auth_pass", "clave-secreta")
+    caplog.set_level("INFO")
+
+    with patch("app.routers.proxy.emtusa_client", _client_with(handler, token=None)):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.get("/api/emtusa/paradas/parada/46")
+
+    assert resp.status_code in (401, 502)
+    for secret in ("usuario-secreto", "clave-secreta"):
+        assert secret not in resp.text
+        assert secret not in caplog.text
+
+
+async def test_unexpected_error_is_generic(mock_emtusa):
+    mock_emtusa.get = AsyncMock(side_effect=RuntimeError("detalle interno"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/api/emtusa/paradas/parada/46")
+    assert resp.status_code == 502
+    assert "detalle interno" not in resp.text
