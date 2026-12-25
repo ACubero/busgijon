@@ -638,6 +638,7 @@ async function refreshStopsView() {
 // ============================================
 
 function handleStopClick(stop) {
+  state.transferMode = false;
   flyTo(parseFloat(stop.latitud), parseFloat(stop.longitud), 17);
   state.stopFilter = { stopId: stop.idparada, stopName: stop.descripcion };
   showFilterChip(stop.descripcion, stop.idparada, clearStopFilter);
@@ -858,6 +859,7 @@ function getFilteredArrivals() {
 // ============================================
 
 function sortAndRender() {
+  if (state.transferMode) return; // la lista la ocupa el panel de transbordo
   const sorted = getFilteredArrivals();
 
   switch (state.sortMode) {
@@ -1915,11 +1917,17 @@ init();
 async function loadTransferArrivals() {
   state.isLoading = true;
   const container = document.getElementById("arrivals-container");
-  container.innerHTML =
-    '<div class="loading-progress">Cargando datos de transbordo...</div>';
+  if (!container.querySelector(".transfer-dash")) {
+    container.innerHTML =
+      '<div class="loading-progress">Cargando datos de transbordo...</div>';
+  }
+  const exit = () => {
+    state.transferMode = false;
+    loadAllArrivals({ showProgress: true });
+  };
 
   try {
-    const { stop1, stop2, line1, line2 } = state.transferConfig;
+    const { stop1, stop2 } = state.transferConfig;
 
     // Cargar detalles de ambas paradas en paralelo
     const [p1, p2] = await Promise.all([
@@ -1932,18 +1940,18 @@ async function loadTransferArrivals() {
     const arr1 = extractArrivals(p1, stop1);
     const arr2 = extractArrivals(p2, stop2);
 
-    renderTransferDashboard(arr1, arr2, state.transferConfig, () => {
-      // onExit
-      state.transferMode = false;
-      loadAllArrivals({ showProgress: true }); // Volver a modo normal
-    });
+    if (state.transferMode) {
+      renderTransferDashboard(arr1, arr2, state.transferConfig, exit);
+    }
   } catch (err) {
     console.error(err);
-    container.innerHTML =
-      '<div class="status-msg"><p>Error cargando datos de transbordo.</p></div>';
+    if (state.transferMode) renderLoadError(loadTransferArrivals, exit);
   } finally {
     state.isLoading = false;
   }
+
+  // El usuario ha salido del transbordo mientras cargaba
+  if (!state.transferMode) await loadAllArrivals({ showProgress: true });
 }
 
 function setupTransferUI() {
@@ -1967,9 +1975,6 @@ function setupTransferUI() {
     line1: null,
     stop2: null,
     line2: null,
-    travelTime: 20, // default minutes
-    walkTime: 0,
-    departureTime: "", // HH:MM
   };
 
   const checkReady = () => {
@@ -2117,36 +2122,17 @@ function setupTransferUI() {
   l1Sel.addEventListener("change", (e) => (config.line1 = e.target.value));
   l2Sel.addEventListener("change", (e) => (config.line2 = e.target.value));
 
-  // Travel Time
-  const tInput = document.getElementById("transfer-travel-time");
-  if (tInput) {
-    tInput.addEventListener("input", (e) => {
-      const val = parseInt(e.target.value);
-      if (val > 0) config.travelTime = val;
-    });
-  }
-
-  // Walk Time
-  const wInput = document.getElementById("transfer-walk-time");
-  if (wInput) {
-    wInput.addEventListener("input", (e) => {
-      const val = parseInt(e.target.value);
-      if (val >= 0) config.walkTime = val;
-    });
-  }
-
-  // Departure Time
-  const dInput = document.getElementById("transfer-departure-time");
-  if (dInput) {
-    dInput.addEventListener("input", (e) => {
-      config.departureTime = e.target.value;
-    });
-  }
-
   // Save
   btnSave.addEventListener("click", () => {
-    state.transferConfig = config;
-    localStorage.setItem("bus_transfer_config", JSON.stringify(config));
+    const value = (id) => document.getElementById(id).value;
+    // Copia: seguir tocando el formulario no debe alterar el panel ya abierto
+    state.transferConfig = {
+      ...config,
+      travelTime: Math.max(1, parseInt(value("transfer-travel-time")) || 15),
+      walkTime: Math.max(0, parseInt(value("transfer-walk-time")) || 0),
+      departureTime: value("transfer-departure-time"), // HH:MM
+    };
+    localStorage.setItem("bus_transfer_config", JSON.stringify(state.transferConfig));
 
     state.transferMode = true;
     switchToView("list");

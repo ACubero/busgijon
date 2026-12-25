@@ -277,14 +277,17 @@ export function showLoading(loaded, total) {
 /**
  * Error de carga: distinto de "no hay autobuses", que sería engañoso sin conexión.
  */
-export function renderLoadError(onRetry) {
+export function renderLoadError(onRetry, onExit) {
   const container = document.getElementById("arrivals-container");
   container.innerHTML = `
     <div class="status-msg" role="alert">
       <p>No se pudieron cargar las llegadas. Comprueba tu conexión.</p>
       <button type="button" class="stops-retry-btn">Reintentar</button>
+      ${onExit ? '<button type="button" class="stops-retry-btn">Salir</button>' : ""}
     </div>`;
-  container.querySelector("button").addEventListener("click", onRetry);
+  const [retry, exit] = container.querySelectorAll("button");
+  retry.addEventListener("click", onRetry);
+  exit?.addEventListener("click", onExit);
 }
 
 /**
@@ -379,7 +382,7 @@ export function renderTransferDashboard(arrivals1, arrivals2, config, onExit) {
   const container = document.getElementById("arrivals-container");
   if (!container) return;
 
-  const travelTime = config.travelTime || 20;
+  const travelTime = config.travelTime || 15;
   const walkTime = config.walkTime || 0;
   const minDepMinutes = getMinutesFromNow(config.departureTime);
 
