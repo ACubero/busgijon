@@ -9,16 +9,16 @@ Covers:
   - Alert→subscription FK enforcement
 """
 
-import json
+from datetime import UTC, datetime
 
+import aiosqlite
 import pytest
 import pytest_asyncio
-import aiosqlite
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 
-from app.main import app
 from app.db import get_db
-from tests.conftest import insert_subscription, insert_alert
+from app.main import app
+from tests.conftest import insert_alert, insert_subscription
 
 
 @pytest_asyncio.fixture
@@ -75,6 +75,17 @@ async def test_list_alerts(test_client, db_connection):
     assert resp.status_code == 200
     alerts = resp.json()
     assert len(alerts) == 2
+
+
+async def test_alert_dates_are_explicit_utc(test_client, db_connection):
+    """Sin zona horaria, el navegador mostraría la alerta con 1-2 h de desfase."""
+    sub_id = await insert_subscription(db_connection)
+    await insert_alert(db_connection, sub_id)
+    [alert] = (await test_client.get("/api/alerts")).json()
+    created = datetime.fromisoformat(alert["createdAt"])
+    assert created.tzinfo is not None
+    assert abs((datetime.now(UTC) - created).total_seconds()) < 60
+    assert alert["firedAt"] is None
 
 
 @pytest.mark.asyncio

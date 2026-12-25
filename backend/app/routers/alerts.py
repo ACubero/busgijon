@@ -15,6 +15,11 @@ from app.models import AlertCreate, AlertIdResponse, AlertResponse
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
 
+def _iso_utc(value: str | None) -> str | None:
+    """SQLite stores UTC as 'YYYY-MM-DD HH:MM:SS'; without the Z, JS reads it as local time."""
+    return f"{value.replace(' ', 'T')}Z" if value else None
+
+
 def _row_to_response(row: aiosqlite.Row) -> dict:
     """Convert a DB row to the AlertResponse dict format (camelCase)."""
     return {
@@ -27,8 +32,8 @@ def _row_to_response(row: aiosqlite.Row) -> dict:
         "thresholdMinutes": row["threshold_minutes"],
         "subscriptionId": row["subscription_id"],
         "status": row["status"],
-        "createdAt": row["created_at"],
-        "firedAt": row["fired_at"],
+        "createdAt": _iso_utc(row["created_at"]),
+        "firedAt": _iso_utc(row["fired_at"]),
     }
 
 
