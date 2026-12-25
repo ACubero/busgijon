@@ -36,13 +36,14 @@ def extract_arrivals(stop_data: dict) -> list[dict]:
     of dicts with: lineId, lineName, direction, stopId, stopName, minutes.
     """
     arrivals = []
-    llegadas = stop_data.get("llegadas", [])
-    stop_name = stop_data.get("descripcion", "")
-    stop_id = stop_data.get("idparada", "")
+    # La API envía null en campos vacíos, y .get(clave, defecto) no lo cubre
+    llegadas = stop_data.get("llegadas") or []
+    stop_name = stop_data.get("descripcion") or ""
+    stop_id = stop_data.get("idparada") or ""
 
     for item in llegadas:
-        linea = item.get("linea", {})
-        trayecto = item.get("trayecto", {})
+        linea = item.get("linea") or {}
+        trayecto = item.get("trayecto") or {}
 
         arrivals.append({
             "lineId": str(linea.get("codigo", "") or linea.get("idlinea", "")),
@@ -197,7 +198,10 @@ async def poll_once(db_path: str) -> None:
     logger.info("Polling %d stops for %d active alerts", len(unique_stops), len(active_alerts))
 
     for stop_id, stop_alerts in unique_stops.items():
-        await process_stop(db_path, stop_id, stop_alerts)
+        try:
+            await process_stop(db_path, stop_id, stop_alerts)
+        except Exception:
+            logger.exception("Error processing stop %s", stop_id)
 
 
 async def poller_loop(interval: int = 30) -> None:

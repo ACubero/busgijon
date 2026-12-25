@@ -240,3 +240,18 @@ async def test_fetch_error_in_one_stop_does_not_block_others(test_db, db_connect
     await poll_once(test_db)
     assert await _status(db_connection, first) == "active"
     assert await _status(db_connection, second) == "fired"
+
+
+@pytest.mark.parametrize("bad", [
+    {"idparada": "46", "llegadas": None},
+    {"idparada": "46", "llegadas": [{"minutos": 3, "linea": None, "trayecto": None}]},
+    {"idparada": "46", "llegadas": ["basura"]},
+])
+async def test_malformed_stop_does_not_block_others(test_db, db_connection, poller_env, bad):
+    get, _ = poller_env
+    get.side_effect = [bad, _stop(_arrival(3), stop_id="49")]
+    sub_id = await insert_subscription(db_connection)
+    await insert_alert(db_connection, sub_id, stop_id="46")
+    second = await insert_alert(db_connection, sub_id, stop_id="49")
+    await poll_once(test_db)
+    assert await _status(db_connection, second) == "fired"
