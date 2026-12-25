@@ -94,6 +94,7 @@ class SubscriptionIdResponse(BaseModel):
 
     id: int
     endpoint: str
+    token: str
 
 
 class AlertIdResponse(BaseModel):

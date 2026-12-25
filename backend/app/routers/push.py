@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.db import get_db
 from app.models import PushSubscription, SubscriptionIdResponse, VapidPublicKeyResponse
+from app.ownership import subscription_token
 
 router = APIRouter(prefix="/api/push", tags=["push"])
 
@@ -57,5 +58,9 @@ async def subscribe(
 
     return JSONResponse(
         status_code=200,
-        content={"id": row["id"], "endpoint": sub.endpoint},
+        content={
+            "id": row["id"],
+            "endpoint": sub.endpoint,
+            "token": subscription_token(sub.endpoint),
+        },
     )

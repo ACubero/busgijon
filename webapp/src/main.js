@@ -56,7 +56,6 @@ import {
   createAlert,
   deleteAlert,
   getActiveAlerts,
-  getCachedSubscriptionId,
 } from "./alert.js";
 
 // ============================================
@@ -959,9 +958,7 @@ async function handleDeleteAlert(alertId) {
 }
 
 async function loadAlertsList() {
-  const subId = getCachedSubscriptionId();
-  const alerts = await getActiveAlerts(subId);
-  renderAlertsList(alerts, handleDeleteAlert);
+  renderAlertsList(await getActiveAlerts(), handleDeleteAlert);
 }
 
 // ============================================
@@ -1558,6 +1555,12 @@ function setupAIUI() {
 function setupAlertsUI() {
   // Notification permission button
   const btnNotifPerm = document.getElementById("btn-notif-perm");
+  const markEnabled = () => {
+    if (!btnNotifPerm) return;
+    btnNotifPerm.textContent = "✓ Notificaciones activadas";
+    btnNotifPerm.disabled = true;
+  };
+
   if (btnNotifPerm) {
     btnNotifPerm.addEventListener("click", async () => {
       const perm = await requestNotificationPermission();
@@ -1565,8 +1568,7 @@ function setupAlertsUI() {
         // Also subscribe to push
         const sub = await subscribeToPush();
         if (sub) {
-          btnNotifPerm.textContent = "✓ Notificaciones activadas";
-          btnNotifPerm.disabled = true;
+          markEnabled();
           loadAlertsList();
         } else {
           alert("No se pudo suscribir a las notificaciones push.");
@@ -1575,16 +1577,18 @@ function setupAlertsUI() {
         alert("Permiso de notificaciones denegado.");
       }
     });
-
-    // Update button state based on current permission
-    if ("Notification" in window && Notification.permission === "granted") {
-      btnNotifPerm.textContent = "✓ Notificaciones activadas";
-      btnNotifPerm.disabled = true;
-    }
   }
 
-  // Load existing alerts on init (best-effort, non-blocking)
-  loadAlertsList();
+  // Con permiso ya concedido, recuperar la suscripción sin preguntar: sin ella
+  // no se sabe qué alertas son de este dispositivo.
+  if ("Notification" in window && Notification.permission === "granted") {
+    subscribeToPush().then((sub) => {
+      if (sub) markEnabled();
+      loadAlertsList();
+    });
+  } else {
+    loadAlertsList();
+  }
 }
 
 // ============================================

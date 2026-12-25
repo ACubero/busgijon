@@ -14,6 +14,7 @@ const BACKEND_BASE = isProd ? "/apps/busgijon/api/" : "/api/";
 // Cache the push subscription to avoid re-subscribing on every alert creation
 let cachedPushSubscription = null;
 let cachedSubscriptionId = null;
+let cachedSubscriptionToken = null; // prueba de propiedad que exige la API de alertas
 
 /**
  * Request notification permission from the browser.
@@ -82,11 +83,12 @@ export async function subscribeToPush() {
       throw new Error(`Subscribe POST failed: ${subResp.status}`);
     }
 
-    const { id } = await subResp.json();
+    const { id, token } = await subResp.json();
 
     // Cache for future use
     cachedPushSubscription = subscription;
     cachedSubscriptionId = id;
+    cachedSubscriptionToken = token;
 
     return { subscription, subscriptionId: id };
   } catch (err) {
@@ -113,7 +115,7 @@ export async function createAlert(alert) {
   try {
     const resp = await fetch(`${BACKEND_BASE}alerts`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerHeaders() },
       body: JSON.stringify({
         ...alert,
         subscriptionId: sub.subscriptionId,
@@ -132,18 +134,15 @@ export async function createAlert(alert) {
 }
 
 /**
- * Get active alerts for the current subscription.
+ * Get active alerts for the current subscription ([] if not subscribed yet).
  *
- * @param {number|null} subscriptionId - Optional filter by subscription
  * @returns {Array} List of alerts
  */
-export async function getActiveAlerts(subscriptionId = null) {
+export async function getActiveAlerts() {
+  if (!cachedSubscriptionId) return [];
   try {
-    let url = `${BACKEND_BASE}alerts?status=active`;
-    if (subscriptionId) {
-      url += `&subscriptionId=${subscriptionId}`;
-    }
-    const resp = await fetch(url);
+    const url = `${BACKEND_BASE}alerts?status=active&subscriptionId=${cachedSubscriptionId}`;
+    const resp = await fetch(url, { headers: ownerHeaders() });
     if (!resp.ok) return [];
     return await resp.json();
   } catch (err) {
@@ -160,9 +159,8 @@ export async function getActiveAlerts(subscriptionId = null) {
  */
 export async function deleteAlert(alertId) {
   try {
-    const resp = await fetch(`${BACKEND_BASE}alerts/${alertId}`, {
-      method: "DELETE",
-    });
+    const url = `${BACKEND_BASE}alerts/${alertId}?subscriptionId=${cachedSubscriptionId}`;
+    const resp = await fetch(url, { method: "DELETE", headers: ownerHeaders() });
     return resp.ok || resp.status === 204;
   } catch (err) {
     console.error("[Alert] Delete alert failed:", err);
@@ -170,14 +168,11 @@ export async function deleteAlert(alertId) {
   }
 }
 
-/**
- * Get the cached subscription ID (or null if not subscribed).
- */
-export function getCachedSubscriptionId() {
-  return cachedSubscriptionId;
-}
-
 // ── Helpers ──────────────────────────────────────────────────────────────
+
+function ownerHeaders() {
+  return { "X-Subscription-Token": cachedSubscriptionToken || "" };
+}
 
 /**
  * Convert a base64url string to a Uint8Array (for applicationServerKey).

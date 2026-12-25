@@ -2,17 +2,24 @@
 
 Alerts are one-shot: after a push notification fires, the alert's status
 changes from 'active' to 'fired' and it is excluded from future polling.
+
+Every operation requires the X-Subscription-Token returned by /api/push/subscribe.
 """
 
-import aiosqlite
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import aiosqlite
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from app.db import get_db
 from app.models import AlertCreate, AlertIdResponse, AlertResponse
+from app.ownership import require_owner
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
+
+Db = Annotated[aiosqlite.Connection, Depends(get_db)]
+SubscriptionToken = Annotated[str, Header(alias="X-Subscription-Token")]
 
 
 def _iso_utc(value: str | None) -> str | None:
@@ -38,15 +45,9 @@ def _row_to_response(row: aiosqlite.Row) -> dict:
 
 
 @router.post("", status_code=201, response_model=AlertIdResponse)
-async def create_alert(alert: AlertCreate, db: aiosqlite.Connection = Depends(get_db)) -> JSONResponse:
+async def create_alert(alert: AlertCreate, db: Db, token: SubscriptionToken) -> JSONResponse:
     """Create a new one-shot alert. Returns 201 with the alert ID."""
-    # Verify subscription exists
-    cursor = await db.execute(
-        "SELECT id FROM push_subscriptions WHERE id = ?", (alert.subscriptionId,)
-    )
-    if await cursor.fetchone() is None:
-        raise HTTPException(status_code=404, detail="Subscription not found")
-    await cursor.close()
+    await require_owner(db, alert.subscriptionId, token)
 
     cursor = await db.execute(
         """
@@ -77,24 +78,19 @@ async def create_alert(alert: AlertCreate, db: aiosqlite.Connection = Depends(ge
 
 @router.get("", response_model=list[AlertResponse])
 async def list_alerts(
-    subscriptionId: int | None = Query(None, description="Filter by subscription ID"),
-    status: str | None = Query(None, description="Filter by status (active/fired)"),
-    db: aiosqlite.Connection = Depends(get_db),
+    subscriptionId: int,
+    db: Db,
+    token: SubscriptionToken,
+    status: str | None = Query(None, description="Filter by status (active/fired/expired)"),
 ) -> list[dict]:
-    """List alerts, optionally filtered by subscriptionId and/or status."""
-    query = "SELECT * FROM alerts"
-    params: list = []
-    conditions: list[str] = []
+    """List the alerts of one subscription, optionally filtered by status."""
+    await require_owner(db, subscriptionId, token)
 
-    if subscriptionId is not None:
-        conditions.append("subscription_id = ?")
-        params.append(subscriptionId)
+    query = "SELECT * FROM alerts WHERE subscription_id = ?"
+    params: list = [subscriptionId]
     if status is not None:
-        conditions.append("status = ?")
+        query += " AND status = ?"
         params.append(status)
-
-    if conditions:
-        query += " WHERE " + " AND ".join(conditions)
     query += " ORDER BY created_at DESC"
 
     cursor = await db.execute(query, params)
@@ -105,9 +101,15 @@ async def list_alerts(
 
 
 @router.delete("/{alert_id}", status_code=204)
-async def delete_alert(alert_id: int, db: aiosqlite.Connection = Depends(get_db)) -> None:
-    """Delete an alert by ID. Returns 204 No Content."""
-    cursor = await db.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
+async def delete_alert(
+    alert_id: int, subscriptionId: int, db: Db, token: SubscriptionToken
+) -> None:
+    """Delete one of the subscription's alerts. Returns 204 No Content."""
+    await require_owner(db, subscriptionId, token)
+
+    cursor = await db.execute(
+        "DELETE FROM alerts WHERE id = ? AND subscription_id = ?", (alert_id, subscriptionId)
+    )
     await db.commit()
     if cursor.rowcount == 0:
         await cursor.close()
