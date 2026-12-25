@@ -429,17 +429,17 @@ export function renderTransferDashboard(arrivals1, arrivals2, config, onExit) {
           let extraInfo = "";
           if (isOrigin) {
             extraInfo = `
-              <div class="connection-info" style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 4px; padding-top:4px; border-top:1px dashed var(--border);">
+              <div class="connection-info" style="font-size: 1rem; color: var(--text-secondary); margin-top: 4px; padding-top:4px; border-top:1px dashed var(--border);">
                 <div>Salida: <strong>${departTime}</strong></div>
                 <div style="color: var(--accent-light)">
                    Llegada 2ª parada: <strong>${arrivePickupTime}</strong>
-                   <span style="font-size:0.75em; opacity:0.8">(+${travelTime + walkTime}min)</span>
+                   (+${travelTime + walkTime} min)
                 </div>
               </div>
             `;
           } else {
             extraInfo = `
-              <div class="connection-info" style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 4px;">
+              <div class="connection-info" style="font-size: 1rem; color: var(--text-secondary); margin-top: 4px;">
                 Paso prev.: <strong>${departTime}</strong>
               </div>
             `;
@@ -450,7 +450,7 @@ export function renderTransferDashboard(arrivals1, arrivals2, config, onExit) {
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <div class="arrival-badges">
                 <div class="arrival-badge" style="background:${color};color:${textColor}">L${escapeHtml(a.lineId)}</div>
-                <span style="font-size:0.9rem; margin-left:8px;">${safeText(a.direction)}</span>
+                <span style="font-size:1rem; margin-left:8px;">${safeText(a.direction)}</span>
               </div>
               <div class="arrival-time-box" style="text-align:right;">
                 ${timeBadge}
@@ -475,7 +475,7 @@ export function renderTransferDashboard(arrivals1, arrivals2, config, onExit) {
       <div class="transfer-dash-header">
         <div class="transfer-route-summ">
           <div class="route-step">1. ${safeText(config.stop1.descripcion) || "Origen"}</div>
-          <div class="route-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M19 12l-7 7-7-7"/></svg> <span style="font-size:0.7em">${travelTime}m (Bus) + ${walkTime}m (Pie)</span></div>
+          <div class="route-arrow"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M12 5v14M19 12l-7 7-7-7"/></svg> <span style="font-size:1rem">${travelTime} min en bus${walkTime ? ` + ${walkTime} min a pie` : ""}</span></div>
           <div class="route-step">2. ${safeText(config.stop2.descripcion) || "Destino"}</div>
         </div>
         <button id="btn-exit-transfer" class="btn-xs btn-outline">Salir</button>

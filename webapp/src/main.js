@@ -663,8 +663,9 @@ function switchToView(view) {
   state.view = view;
   if (view === "map") invalidateMapSize();
   else toggleRoutesPanel(false);
+  const inMore = document.querySelector(`.more-btn[data-view="${view}"]`);
   document.querySelectorAll(".nav-btn[data-view]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === view);
+    btn.classList.toggle("active", btn.dataset.view === (inMore ? "more" : view));
   });
   // Cerrar overlay IA si la vista no lo permite (sólo list/map lo permiten).
   if (view !== "list" && view !== "map") {
@@ -901,7 +902,7 @@ function sortAndRender() {
 // ============================================
 
 function setupViewToggle() {
-  document.querySelectorAll(".nav-btn[data-view]").forEach((btn) => {
+  document.querySelectorAll(".nav-btn[data-view], .more-btn[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => switchToView(btn.dataset.view));
   });
   switchToView("list");

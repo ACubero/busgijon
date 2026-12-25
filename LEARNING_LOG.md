@@ -22,3 +22,18 @@ Revisar todo el proyecto, corregir los errores encontrados y dejar un commit por
 - **HMAC:** firma calculada con una clave secreta; se puede comprobar, pero no falsificar sin la clave.
 - **Respuesta obsoleta (race condition):** dos peticiones pueden volver en distinto orden. Antes de pintar se comprueba que la respuesta sigue siendo la que se espera.
 - **Contraste WCAG:** relación entre la luz del texto y la del fondo. El mínimo para texto normal es 4,5:1.
+
+## [2026-12-25] Menú «Más» y caducidad de alertas
+
+### 🎯 Objetivo
+
+Hacer accesibles Transbordo y Horarios, que existían sin ningún botón, y caducar a los 60 minutos las alertas cuyo bus no llega.
+
+### 🧠 Razonamiento
+
+- **Una pestaña «Más» en vez de siete.** Con la letra al máximo, en un móvil de 360 px solo caben cinco nombres sin cortarse. Ajustes pasa a «Más» por ser lo que menos se toca.
+- **La caducidad la aplica el servidor.** Así funciona aunque la app esté cerrada, y se dejan de hacer consultas a EMTUSA.
+
+### 📚 Conceptos Clave
+
+- **Variables CSS sin definir:** `var(--x)` no da error si `--x` no existe; la propiedad se ignora. Por eso los campos no tenían borde y nadie lo vio.

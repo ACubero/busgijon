@@ -11,7 +11,8 @@ PWA de llegadas de autobús en tiempo real para la red EMTUSA (Gijón, Asturias)
 - **Geolocalización** — filtra paradas por proximidad y muestra la distancia
 - **Favoritos** — guarda tus paradas habituales
 - **Recorridos** — dibuja cada línea sobre las calles, por sentido y tipo de día
-- **Alertas push** — avisa cuando tu bus está a los minutos que elijas
+- **Alertas push** — avisa cuando tu bus está a los minutos que elijas; caducan a los 60 min
+- **Transbordo y horarios** — en «Más»: calcula el enlace entre dos paradas y las próximas salidas de una línea
 - **Asistente IA** — chat con acciones rápidas (Anthropic, OpenAI, Deepseek, Gemini)
 - **Refresco automático** — cuenta atrás configurable (30s – 30min), pausable
 - **PWA instalable** — funciona como app nativa en móvil y escritorio

@@ -4,6 +4,7 @@
    ======================================== */
 
 :root {
+  color-scheme: dark;
   --bg-primary: #0f1119;
   --bg-secondary: #181b25;
   --bg-card: #1e2130;
@@ -19,6 +20,9 @@
   --accent-glow: rgba(230, 57, 70, 0.3);
   --accent-dark: #c1121f;
   --accent-light: #ff6b6b;
+  --primary: #1d4ed8;
+  --bg-input: var(--bg-card);
+  --border: rgba(255, 255, 255, 0.28);
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;
@@ -38,6 +42,7 @@
 }
 
 html.light-theme {
+  color-scheme: light;
   --bg-primary: #dce3ed;
   --bg-secondary: #c8d2e0;
   --bg-card: #ffffff;
@@ -51,6 +56,8 @@ html.light-theme {
 
   /* Los tonos claros del modo oscuro no se leen sobre blanco a pleno sol */
   --accent: #b5121f;
+  --accent-light: var(--accent);
+  --border: rgba(0, 0, 0, 0.35);
   --accent-dark: #8f0d18;
   --success: #047857;
   --warning: #955800;
@@ -274,6 +281,7 @@ body {
   overflow-y: auto;
   border-top: 1px solid rgba(230, 57, 70, 0.08);
 }
+#app[data-view="more"] #more-page,
 #app[data-view="transfer"] #transfer-page,
 #app[data-view="schedule"] #schedule-page,
 #app[data-view="settings"] #settings-page,
@@ -281,6 +289,7 @@ body {
 #app[data-view="stops"] #stops-page {
   display: block;
 }
+#app[data-view="more"] #bottom-panel,
 #app[data-view="transfer"] #bottom-panel,
 #app[data-view="schedule"] #bottom-panel,
 #app[data-view="settings"] #bottom-panel,
@@ -1546,6 +1555,47 @@ html.light-theme .stop-group__chip--estimation {
   animation-delay: 0.27s;
 }
 
+.more-btn {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 64px;
+  margin-bottom: 12px;
+  padding: 0 20px;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.more-btn svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--text-muted);
+  color: var(--text-secondary);
+}
+.schedule-row strong {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.schedule-empty {
+  color: var(--text-primary);
+}
+
 /* ── Bottom Navigation ── */
 .bottom-nav {
   position: fixed;
@@ -1783,7 +1833,7 @@ html.light-theme .stop-group__chip--estimation {
 }
 
 .transfer-step {
-  background: var(--bg-card-secondary);
+  background: var(--bg-secondary);
   padding: 1rem;
   border-radius: 12px;
   margin-bottom: 1rem;
@@ -1832,7 +1882,7 @@ html.light-theme .stop-group__chip--estimation {
   border-bottom: 1px solid var(--border);
 }
 .search-result-item:hover {
-  background: var(--bg-hover);
+  background: var(--bg-card-hover);
 }
 
 .selected-stop {
@@ -1854,9 +1904,20 @@ html.light-theme .stop-group__chip--estimation {
   padding: 2px 6px;
   border-radius: 4px;
 }
+.btn-outline {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
 .stop-name {
   flex: 1;
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 500;
 }
 
@@ -1903,7 +1964,7 @@ html.light-theme .stop-group__chip--estimation {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 1rem;
-  background: var(--bg-card-secondary);
+  background: var(--bg-secondary);
   padding: 0.75rem;
   border-radius: 8px;
   border: 1px solid var(--border);

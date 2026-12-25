@@ -112,7 +112,8 @@ Toda comunicación y texto generado debe estar en **español de España**, inclu
 ## Arquitectura
 - Estado único en `main.js`, sin librería externa. Preferencias en `localStorage`.
 - API: siempre vía backend (`/api/emtusa/*`, lista blanca en `emtusa_client.py`); dev → Vite redirige `/api` a :8000. Credenciales solo en `backend/.env`, nunca en `VITE_*`.
-- Alertas: exigen `subscriptionId` + cabecera `X-Subscription-Token` (`ownership.py`).
+- Menú inferior: máx. 5 pestañas (no caben más con letra grande); Transbordo, Horarios y Ajustes van en «Más» (`.more-btn[data-view]`).
+- Alertas: caducan a los 60 min (`ALERT_LIFETIME_MIN`); exigen `subscriptionId` + cabecera `X-Subscription-Token` (`ownership.py`).
 - Service worker: tiempo real nunca en caché; subir `CACHE_VERSION` al cambiar `sw.js`.
 - Endpoints clave: `paradas/todasParadas`, `paradas/parada/:id`, `lineas/lineas`, `autobuses/coordenadas`.
 - Recorridos: EMTUSA no da geometría → backend `GET /api/routes/{idlinea}` ajusta paradas a calles con OSRM (`app/route_shapes.py`), caché SQLite `route_shapes` 7 d (3 h si quedó incompleto). La API solo da trayectos del día → backend registra cada 3 h en `route_days` qué trayectos circulan por tipo de día (L/S/D, festivos nacionales+Asturias) y responde `dias`/`hoy`. Sin backend → rectas entre paradas. Polilíneas en canvas del `overlayPane` (un pane propio no rota con leaflet-rotate).
