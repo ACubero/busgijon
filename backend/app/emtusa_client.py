@@ -129,8 +129,10 @@ class EmtusaClient:
 
         # If 401, try refreshing token once and retry
         if resp.status_code == 401:
-            self._token = None
-            self._token_expiry = 0.0
+            # Solo se descarta si nadie lo ha renovado mientras esta petición estaba en vuelo
+            if self._token == token:
+                self._token = None
+                self._token_expiry = 0.0
             token = await self._ensure_token()
             headers = {"Authorization": f"Bearer {token}"}
             resp = await self._request(client, endpoint, headers)

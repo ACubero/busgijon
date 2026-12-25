@@ -231,3 +231,23 @@ async def test_upstream_status_is_preserved_for_4xx(handler, expected):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             resp = await client.get("/api/emtusa/paradas/parada/99999")
     assert resp.status_code == expected
+
+
+async def test_concurrent_401_refresh_token_once():
+    """Varias peticiones con el mismo token caducado provocan un único login."""
+    logins = 0
+
+    async def handler(request):
+        nonlocal logins
+        if request.url.path.endswith("/login"):
+            logins += 1
+            return httpx.Response(200, json={"access_token": f"nuevo-{logins}", "expires_in": 3600})
+        # Respuestas escalonadas: las últimas llegan con el token ya renovado
+        await asyncio.sleep(0.01 * int(request.url.path.rsplit("/", 1)[1]))
+        ok = request.headers["authorization"] != "Bearer caducado"
+        return httpx.Response(200 if ok else 401, json={"ok": ok})
+
+    client = _client_with(handler, token="caducado")
+    results = await asyncio.gather(*(client.get(f"paradas/parada/{i}") for i in range(6)))
+    assert all(r == {"ok": True} for r in results)
+    assert logins == 1
