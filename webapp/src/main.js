@@ -871,10 +871,11 @@ function sortAndRender() {
       });
       break;
     case "dist-asc":
-      sorted.sort((a, b) => (a.distance ?? 999999) - (b.distance ?? 999999));
+      // La que se muestra: del usuario a la parada (`distance` es del bus a la parada)
+      sorted.sort((a, b) => (a.userDistance ?? Infinity) - (b.userDistance ?? Infinity));
       break;
     case "dist-desc":
-      sorted.sort((a, b) => (b.distance ?? 0) - (a.distance ?? 0));
+      sorted.sort((a, b) => (b.userDistance ?? 0) - (a.userDistance ?? 0));
       break;
   }
 
