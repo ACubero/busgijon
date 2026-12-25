@@ -9,20 +9,20 @@ Covers:
   - find_matching matches on line + direction
 """
 
-import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-import aiosqlite
 
+from app.emtusa_client import EmtusaError
 from app.poller import (
+    build_payload,
     extract_arrivals,
     find_matching,
-    build_payload,
     get_active_alerts,
     mark_fired,
+    poll_once,
 )
-from tests.conftest import insert_subscription, insert_alert
+from tests.conftest import insert_alert, insert_subscription
 
 
 def test_extract_arrivals_basic():
@@ -152,124 +152,91 @@ async def test_mark_fired_changes_status(test_db, db_connection):
     assert row["fired_at"] is not None
 
 
-@pytest.mark.asyncio
-async def test_poll_efficiency_only_active_stops_queried(test_db, db_connection):
-    """When alerts span 2 unique stops, only 2 stop-detail calls are made."""
+def _arrival(minutes, line="1", destination="Centro") -> dict:
+    return {
+        "minutos": minutes,
+        "linea": {"codigo": line, "descripcion": f"Línea {line}"},
+        "trayecto": {"destino": destination},
+    }
+
+
+def _stop(*arrivals, stop_id="46") -> dict:
+    return {"idparada": stop_id, "descripcion": "Uria 33", "llegadas": list(arrivals)}
+
+
+@pytest.fixture
+def poller_env():
+    """Sustituye EMTUSA y el envío push; el ciclo del poller es el real."""
+    with patch("app.poller.send_push", return_value=True) as push, \
+         patch("app.poller.emtusa_client") as client:
+        client.get = AsyncMock(return_value=_stop(_arrival(3)))
+        yield client.get, push
+
+
+async def _status(db, alert_id: int) -> str:
+    cursor = await db.execute("SELECT status FROM alerts WHERE id = ?", (alert_id,))
+    row = await cursor.fetchone()
+    await cursor.close()
+    return row["status"]
+
+
+async def test_poll_queries_each_stop_once(test_db, db_connection, poller_env):
+    """3 alertas en 2 paradas → 2 peticiones a EMTUSA."""
+    get, _ = poller_env
     sub_id = await insert_subscription(db_connection)
-    # 3 alerts across 2 unique stops
     await insert_alert(db_connection, sub_id, stop_id="46", line_id="1")
     await insert_alert(db_connection, sub_id, stop_id="46", line_id="2")
     await insert_alert(db_connection, sub_id, stop_id="49", line_id="3")
 
-    alerts = await get_active_alerts(test_db)
-    unique_stops = {a["stop_id"] for a in alerts}
-    assert len(unique_stops) == 2
-    assert unique_stops == {"46", "49"}
+    await poll_once(test_db)
+
+    assert sorted(c.args[0] for c in get.await_args_list) == ["paradas/parada/46", "paradas/parada/49"]
 
 
-@pytest.mark.asyncio
-async def test_poller_fires_when_within_threshold(test_db, db_connection):
-    """Poller fires alert when bus is ≤ threshold minutes away."""
+async def test_poll_does_nothing_without_alerts(test_db, poller_env):
+    get, push = poller_env
+    await poll_once(test_db)
+    get.assert_not_awaited()
+    push.assert_not_called()
+
+
+@pytest.mark.parametrize("minutes,status", [(0, "fired"), (5, "fired"), (6, "active"), (None, "active")])
+async def test_poll_fires_only_within_threshold(test_db, db_connection, poller_env, minutes, status):
+    get, push = poller_env
+    get.return_value = _stop(_arrival(minutes))
     sub_id = await insert_subscription(db_connection)
-    alert_id = await insert_alert(
-        db_connection, sub_id,
-        line_id="1", direction="Centro", stop_id="46",
-        threshold_minutes=5,
-    )
+    alert_id = await insert_alert(db_connection, sub_id, threshold_minutes=5)
 
-    # Mock the emtusa_client.get to return an arrival at 3 min
-    mock_stop_detail = {
-        "idparada": "46",
-        "descripcion": "Uria 33",
-        "llegadas": [
-            {
-                "minutos": 3,
-                "linea": {"codigo": "1", "descripcion": "Línea 1"},
-                "trayecto": {"destino": "Centro"},
-            },
-        ],
-    }
+    await poll_once(test_db)
 
-    # Mock send_push to succeed
-    with patch("app.poller.send_push", return_value=True) as mock_push, \
-         patch("app.emtusa_client.emtusa_client") as mock_client:
-
-        mock_client.get = AsyncMock(return_value=mock_stop_detail)
-
-        # Run one cycle manually
-        from app.poller import get_active_alerts, extract_arrivals, find_matching, mark_fired, send_push, build_payload
-
-        active = await get_active_alerts(test_db)
-        assert len(active) == 1
-
-        stop_detail = await mock_client.get(f"paradas/parada/46")
-        arrivals = extract_arrivals(stop_detail)
-        matching = find_matching(arrivals, active[0])
-
-        assert matching is not None
-        assert matching["minutes"] == 3
-        assert matching["minutes"] <= active[0]["threshold_minutes"]
-
-        # Simulate sending push
-        payload = build_payload(active[0], matching)
-        sent = send_push(active[0]["subscription_json"], payload)
-        assert sent is True
-
-        await mark_fired(test_db, active[0]["id"])
-
-        # Verify alert is now fired
-        cursor = await db_connection.execute(
-            "SELECT status FROM alerts WHERE id = ?", (active[0]["id"],)
-        )
-        row = await cursor.fetchone()
-        await cursor.close()
-        assert row["status"] == "fired"
+    assert await _status(db_connection, alert_id) == status
+    assert push.call_count == (1 if status == "fired" else 0)
 
 
-@pytest.mark.asyncio
-async def test_poller_skips_when_above_threshold(test_db, db_connection):
-    """Poller does not fire when bus is > threshold minutes away."""
+async def test_fired_alert_is_not_sent_again(test_db, db_connection, poller_env):
+    _, push = poller_env
     sub_id = await insert_subscription(db_connection)
-    alert_id = await insert_alert(
-        db_connection, sub_id,
-        line_id="1", direction="Centro", stop_id="46",
-        threshold_minutes=5,
-    )
+    await insert_alert(db_connection, sub_id)
+    await poll_once(test_db)
+    await poll_once(test_db)
+    assert push.call_count == 1
 
-    mock_stop_detail = {
-        "idparada": "46",
-        "descripcion": "Uria 33",
-        "llegadas": [
-            {
-                "minutos": 10,  # Above threshold of 5
-                "linea": {"codigo": "1", "descripcion": "Línea 1"},
-                "trayecto": {"destino": "Centro"},
-            },
-        ],
-    }
 
-    with patch("app.poller.send_push", return_value=True) as mock_push, \
-         patch("app.emtusa_client.emtusa_client") as mock_client:
+async def test_push_failure_keeps_alert_active(test_db, db_connection, poller_env):
+    _, push = poller_env
+    push.return_value = False
+    sub_id = await insert_subscription(db_connection)
+    alert_id = await insert_alert(db_connection, sub_id)
+    await poll_once(test_db)
+    assert await _status(db_connection, alert_id) == "active"
 
-        mock_client.get = AsyncMock(return_value=mock_stop_detail)
 
-        from app.poller import get_active_alerts, extract_arrivals, find_matching
-
-        active = await get_active_alerts(test_db)
-        stop_detail = await mock_client.get(f"paradas/parada/46")
-        arrivals = extract_arrivals(stop_detail)
-        matching = find_matching(arrivals, active[0])
-
-        assert matching is not None
-        assert matching["minutes"] == 10
-        # 10 > 5 threshold → should NOT fire
-        assert matching["minutes"] > active[0]["threshold_minutes"]
-        mock_push.assert_not_called()
-
-        # Verify alert is still active
-        cursor = await db_connection.execute(
-            "SELECT status FROM alerts WHERE id = ?", (active[0]["id"],)
-        )
-        row = await cursor.fetchone()
-        await cursor.close()
-        assert row["status"] == "active"
+async def test_fetch_error_in_one_stop_does_not_block_others(test_db, db_connection, poller_env):
+    get, _ = poller_env
+    get.side_effect = [EmtusaError(502, "x"), _stop(_arrival(3), stop_id="49")]
+    sub_id = await insert_subscription(db_connection)
+    first = await insert_alert(db_connection, sub_id, stop_id="46")
+    second = await insert_alert(db_connection, sub_id, stop_id="49")
+    await poll_once(test_db)
+    assert await _status(db_connection, first) == "active"
+    assert await _status(db_connection, second) == "fired"

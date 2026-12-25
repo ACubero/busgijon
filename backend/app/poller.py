@@ -14,10 +14,10 @@ import json
 import logging
 
 import aiosqlite
-import httpx
-from pywebpush import webpush, WebPushException
+from pywebpush import WebPushException, webpush
 
 from app.config import settings
+from app.emtusa_client import emtusa_client
 
 logger = logging.getLogger("busgijon.poller")
 
@@ -150,11 +150,60 @@ def build_payload(alert: dict, arrival: dict) -> dict:
 # ── Main poller loop ────────────────────────────────────────────────────
 
 
+async def process_stop(db_path: str, stop_id: str, stop_alerts: list[dict]) -> None:
+    """Fetch one stop and fire the alerts whose bus is within the threshold."""
+    try:
+        stop_detail = await emtusa_client.get(f"paradas/parada/{stop_id}")
+    except Exception as e:
+        logger.warning("Fetch error for stop %s: %s", stop_id, e)
+        return
+
+    if not isinstance(stop_detail, dict):
+        logger.warning("Unexpected response type for stop %s", stop_id)
+        return
+
+    arrivals = extract_arrivals(stop_detail)
+
+    for alert in stop_alerts:
+        matching = find_matching(arrivals, alert)
+        if matching is None:
+            continue
+
+        minutes = matching.get("minutes")
+        if minutes is None or minutes > alert["threshold_minutes"]:
+            continue
+
+        payload = build_payload(alert, matching)
+        if send_push(alert["subscription_json"], payload):
+            await mark_fired(db_path, alert["id"])
+            logger.info(
+                "Alert %d fired: L%s %s @ %d min (stop %s)",
+                alert["id"], alert["line_id"], alert["direction"], minutes, stop_id,
+            )
+        else:
+            logger.warning("Alert %d: push failed, will retry next cycle", alert["id"])
+
+
+async def poll_once(db_path: str) -> None:
+    """Run a single polling cycle, querying each stop with active alerts once."""
+    active_alerts = await get_active_alerts(db_path)
+    if not active_alerts:
+        return
+
+    unique_stops: dict[str, list[dict]] = {}
+    for alert in active_alerts:
+        unique_stops.setdefault(alert["stop_id"], []).append(alert)
+
+    logger.info("Polling %d stops for %d active alerts", len(unique_stops), len(active_alerts))
+
+    for stop_id, stop_alerts in unique_stops.items():
+        await process_stop(db_path, stop_id, stop_alerts)
+
+
 async def poller_loop(interval: int = 30) -> None:
     """Main polling loop. Runs until _poller_running is set to False."""
     global _poller_running
     _poller_running = True
-    db_path = settings.db_path
 
     logger.info("Poller started (interval=%ds)", interval)
 
@@ -163,70 +212,7 @@ async def poller_loop(interval: int = 30) -> None:
             await asyncio.sleep(interval)
             if not _poller_running:
                 break
-
-            active_alerts = await get_active_alerts(db_path)
-            if not active_alerts:
-                continue
-
-            # Only poll stops with active alerts (poll efficiency)
-            unique_stops: dict[str, list[dict]] = {}
-            for alert in active_alerts:
-                unique_stops.setdefault(alert["stop_id"], []).append(alert)
-
-            logger.info(
-                "Polling %d stops for %d active alerts",
-                len(unique_stops),
-                len(active_alerts),
-            )
-
-            # Import here to avoid circular import at module level
-            from app.emtusa_client import emtusa_client, EmtusaError
-
-            for stop_id, stop_alerts in unique_stops.items():
-                try:
-                    stop_detail = await emtusa_client.get(f"paradas/parada/{stop_id}")
-                except EmtusaError as e:
-                    logger.warning("EMTUSA error for stop %s: %s", stop_id, e)
-                    continue
-                except Exception as e:
-                    logger.warning("Fetch error for stop %s: %s", stop_id, e)
-                    continue
-
-                if not isinstance(stop_detail, dict):
-                    logger.warning("Unexpected response type for stop %s", stop_id)
-                    continue
-
-                arrivals = extract_arrivals(stop_detail)
-
-                for alert in stop_alerts:
-                    matching = find_matching(arrivals, alert)
-                    if matching is None:
-                        continue
-
-                    minutes = matching.get("minutes")
-                    if minutes is None:
-                        continue
-
-                    # Bus at stop (minutes=0) or within threshold
-                    if minutes <= alert["threshold_minutes"]:
-                        payload = build_payload(alert, matching)
-                        sent = send_push(alert["subscription_json"], payload)
-                        if sent:
-                            await mark_fired(db_path, alert["id"])
-                            logger.info(
-                                "Alert %d fired: L%s %s @ %d min (stop %s)",
-                                alert["id"],
-                                alert["line_id"],
-                                alert["direction"],
-                                minutes,
-                                stop_id,
-                            )
-                        else:
-                            logger.warning(
-                                "Alert %d: push failed, will retry next cycle",
-                                alert["id"],
-                            )
-
+            await poll_once(settings.db_path)
         except asyncio.CancelledError:
             logger.info("Poller cancelled")
             break
