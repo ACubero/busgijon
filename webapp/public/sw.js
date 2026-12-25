@@ -1,27 +1,37 @@
 /**
  * sw.js — Service Worker Bus Gijón
  * Estrategias de caché por tipo de recurso:
+ *   - Página (HTML)     → Network First: la app abre sin conexión
  *   - Assets estáticos  → Cache First
  *   - Paradas / líneas  → Stale While Revalidate
- *   - Llegadas (tiempo real) → Network First con fallback
- *   - Auth (login)      → Sin caché
+ *   - Recorridos        → Network First con fallback
+ *   - Tiempo real, alertas y push → sin caché: un tiempo antiguo parecería actual
  */
 
-const CACHE_VERSION = 'v13';
+const CACHE_VERSION = 'v14';
 const STATIC_CACHE  = `busgijon-static-${CACHE_VERSION}`;
 const API_CACHE     = `busgijon-api-${CACHE_VERSION}`;
 
-const API_ORIGIN = 'https://emtusasiri.pub.gijon.es';
-
-function isAuthRequest(url)    { return url.includes('/login'); }
 function isStaticAsset(url)    { return /\.(js|css|svg|png|ico|woff2?)(\?.*)?$/.test(url); }
 function isStopsOrLines(url)   { return url.includes('todasParadas') || url.includes('lineas/lineas'); }
-function isApiRequest(url)     { return url.startsWith(API_ORIGIN) || url.includes('/api/'); }
+function isRouteShape(url)     { return url.includes('/api/routes/'); }
 
-// ── Instalar: activar de inmediato sin esperar a que las pestañas anteriores cierren
+// ── Instalar: guardar la página y sus assets, y activar sin esperar a que las
+// pestañas anteriores cierren
 self.addEventListener('install', (e) => {
-  e.waitUntil(self.skipWaiting());
+  self.skipWaiting();
+  e.waitUntil(precacheApp());
 });
+
+async function precacheApp() {
+  const cache = await caches.open(STATIC_CACHE);
+  const page  = await fetch('./', { cache: 'no-cache' });
+  if (!page.ok) return;
+  const html   = await page.clone().text();
+  const assets = [...html.matchAll(/(?:src|href)="(\.\/[^"]+\.(?:js|css|json|svg|png))"/g)].map(m => m[1]);
+  await cache.put('./', page);
+  await Promise.allSettled(assets.map(a => cache.add(a)));
+}
 
 // ── Activar: limpiar caches de versiones anteriores y tomar control de todos los clientes
 self.addEventListener('activate', (e) => {
@@ -43,8 +53,12 @@ self.addEventListener('fetch', (e) => {
   // En desarrollo (localhost) no interceptar nada
   if (url.includes('localhost') || url.includes('127.0.0.1')) return;
 
-  // Solo GET; nada de auth
-  if (method !== 'GET' || isAuthRequest(url)) return;
+  if (method !== 'GET') return;
+
+  if (e.request.mode === 'navigate') {
+    e.respondWith(networkFirst(e.request, STATIC_CACHE));
+    return;
+  }
 
   if (isStaticAsset(url)) {
     e.respondWith(cacheFirst(e.request, STATIC_CACHE));
@@ -56,7 +70,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  if (isApiRequest(url)) {
+  if (isRouteShape(url)) {
     e.respondWith(networkFirst(e.request, API_CACHE));
     return;
   }
@@ -91,7 +105,7 @@ async function staleWhileRevalidate(request, cacheName) {
   return fetchPromise;
 }
 
-// ── Network First: intenta red; si falla, sirve caché con cabecera X-From-Cache
+// ── Network First: intenta red; si falla, sirve caché
 async function networkFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   try {
@@ -99,14 +113,9 @@ async function networkFirst(request, cacheName) {
     if (response.ok) cache.put(request, response.clone());
     return response;
   } catch {
-    const cached = await cache.match(request);
-    if (cached) {
-      // Inyectar cabecera para que la app sepa que los datos son del caché
-      const headers = new Headers(cached.headers);
-      headers.set('X-From-Cache', 'true');
-      headers.set('X-Cached-At', cached.headers.get('date') || '');
-      return new Response(cached.body, { status: cached.status, headers });
-    }
+    const cached = await cache.match(request)
+      ?? (request.mode === 'navigate' ? await cache.match('./') : undefined);
+    if (cached) return cached;
     // Sin red y sin caché: dejar que el error llegue a la app
     throw new Error(`[SW] Sin conexión y sin caché para: ${request.url}`);
   }
