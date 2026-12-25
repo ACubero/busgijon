@@ -105,6 +105,7 @@ def test_find_matching_line_matches_but_direction_differs():
 def test_build_payload_format():
     """build_payload produces the expected notification format."""
     alert = {
+        "id": 7,
         "line_id": "1",
         "direction": "Centro",
         "stop_name": "Uria 33",
@@ -120,6 +121,21 @@ def test_build_payload_format():
     assert payload["data"]["stopId"] == "46"
     assert payload["data"]["lineId"] == "1"
     assert payload["data"]["url"] == "/apps/busgijon/"
+    assert payload["tag"] == "busgijon-alert-7"
+
+
+def test_build_payload_cleans_corrupt_text_and_missing_stop_name():
+    alert = {"id": 1, "line_id": "1", "direction": "MONTEA❤A", "stop_name": None, "stop_id": "46"}
+    payload = build_payload(alert, {"minutes": 0})
+    assert payload["title"] == "L1 - MONTEAA"
+    assert payload["body"] == "Bus en la parada (#46)"
+
+
+def test_build_payload_keeps_spanish_characters():
+    alert = {"id": 1, "line_id": "1", "direction": "PEÑA ÁÉÍÓÚ ü", "stop_name": "Cañón", "stop_id": "46"}
+    payload = build_payload(alert, {"minutes": 2})
+    assert payload["title"] == "L1 - PEÑA ÁÉÍÓÚ ü"
+    assert "Cañón" in payload["body"]
 
 
 @pytest.mark.asyncio

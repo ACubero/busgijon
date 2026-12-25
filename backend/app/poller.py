@@ -12,6 +12,7 @@ Runs a loop every ~30 seconds (configurable via POLL_INTERVAL_SECONDS):
 import asyncio
 import json
 import logging
+import re
 from enum import Enum
 
 import aiosqlite
@@ -146,6 +147,11 @@ def send_push(subscription_json: str, payload: dict, ttl: int = PUSH_MIN_TTL_S) 
         return PushResult.FAILED
 
 
+def fix_text(text: str | None) -> str:
+    """Strip characters corrupted in EMTUSA's database (same rule as fixText in ui.js)."""
+    return re.sub(r"[^\x20-\x7E\u00A0-\u024F]", "", text or "").strip()
+
+
 def build_payload(alert: dict, arrival: dict) -> dict:
     """Build the Web Push notification payload.
 
@@ -153,18 +159,22 @@ def build_payload(alert: dict, arrival: dict) -> dict:
     {
         "title": "L1 - Centro",
         "body": "Llegada en 3 min a parada Uria 33 (#46)",
+        "tag": "busgijon-alert-7",
         "data": { "url": "/apps/busgijon/", "stopId": "46", "lineId": "1" }
     }
     """
     minutes = arrival.get("minutes", "?")
     line_id = alert["line_id"]
-    direction = alert["direction"]
-    stop_name = alert.get("stop_name", "")
+    direction = fix_text(alert["direction"])
+    stop_name = fix_text(alert.get("stop_name"))
     stop_id = alert["stop_id"]
+    when = "Bus en la parada" if minutes == 0 else f"Llegada en {minutes} min a parada"
 
     return {
         "title": f"L{line_id} - {direction}",
-        "body": f"Llegada en {minutes} min a parada {stop_name} (#{stop_id})",
+        "body": " ".join(filter(None, [when, stop_name, f"(#{stop_id})"])),
+        # Sin un tag propio, cada aviso reemplaza al anterior en el móvil
+        "tag": f"busgijon-alert-{alert['id']}",
         "data": {
             "url": "/apps/busgijon/",
             "stopId": str(stop_id),
