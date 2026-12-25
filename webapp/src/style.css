@@ -1292,6 +1292,23 @@ html.light-theme .stop-group__chip--estimation {
   color: var(--text-muted);
   font-size: 0.875rem;
 }
+.stops-error {
+  text-align: center;
+  padding: 32px 16px;
+  color: var(--text-primary);
+}
+.stops-retry-btn {
+  min-height: 48px;
+  margin: 16px 4px 0;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+}
 .status-msg-icon {
   margin-bottom: 12px;
   opacity: 0.5;

@@ -542,8 +542,9 @@ function buildLineColorMap() {
  *  - Si no hay contenedor en el DOM → no hace nada (defensivo).
  *  - Si no hay parada seleccionada → vacía `#stops-content` (el selector de
  *    cabecera ya muestra el placeholder).
- *  - Si la pausa del refresco global está activa → no hace nada: el ciclo
- *    ya respeta la pausa y no queremos saltárnosla.
+ *  - La pausa la respetan los ciclos automáticos que llaman a esta función;
+ *    elegir parada o entrar en la vista carga aunque esté en pausa.
+ *  - Si al llegar la respuesta ya hay otra parada seleccionada → se descarta.
  *  - Si la vista actual NO es `stops` → no hace nada: el resultado se ignora
  *    y no queremos parpadeos ni gastos de red innecesarios al cambiar de
  *    pestaña.
@@ -556,10 +557,6 @@ async function refreshStopsView() {
   const container = document.getElementById("stops-content");
   if (!container) return;
 
-  // Respetar la pausa global: si el temporizador está en pausa, no tocamos
-  // nada. Mantiene la regla CLAUDE.md (clic pausa → no se actualiza nada).
-  if (state.refreshPaused) return;
-
   // Sólo cuando la vista Paradas está activa. En cualquier otra vista el
   // resultado se ignoraría y solo añadiría requests de red inútiles.
   if (state.view !== "stops") return;
@@ -571,6 +568,11 @@ async function refreshStopsView() {
     // obsoleto de una parada anterior.
     container.innerHTML = "";
     return;
+  }
+
+  // No dejar a la vista las llegadas de la parada anterior
+  if (state.stops.lastFetchedStopId !== stopId) {
+    container.innerHTML = '<div class="loading-progress">Cargando llegadas...</div>';
   }
 
   try {
@@ -606,6 +608,7 @@ async function refreshStopsView() {
       busPositions,
       stopCoords,
     });
+    if (stopId !== state.stops.selectedStopId) return;
     const lineColorMap = buildLineColorMap();
     renderStopsArrivals(container, data, lineColorMap);
 
@@ -615,6 +618,8 @@ async function refreshStopsView() {
     state.stops.lastFetchedStopId = stopId;
   } catch (e) {
     console.warn("[Stops] Error al cargar llegadas:", e);
+    if (stopId !== state.stops.selectedStopId) return;
+    state.stops.lastFetchedStopId = null;
     container.innerHTML = `
       <div class="stops-error" role="alert">
         <p>No se pudieron cargar las llegadas.</p>
@@ -1739,10 +1744,7 @@ function selectStop(stop) {
   hideStopsSuggestions();
 
   // T6 — al cambiar la parada seleccionada, disparar un fetch inmediato de
-  // llegadas para esa nueva parada. `refreshStopsView` ya respeta la pausa
-  // global y la vista activa; al estar dentro de la selección, asumimos que
-  // el usuario quiere ver la nueva parada ya. El fetch desde el ciclo global
-  // (cada N segundos) también la refrescará, pero aquí evitamos la espera.
+  // llegadas para esa nueva parada, sin esperar al ciclo global.
   refreshStopsView();
 }
 
