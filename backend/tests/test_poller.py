@@ -255,3 +255,14 @@ async def test_malformed_stop_does_not_block_others(test_db, db_connection, poll
     second = await insert_alert(db_connection, sub_id, stop_id="49")
     await poll_once(test_db)
     assert await _status(db_connection, second) == "fired"
+
+
+async def test_poll_uses_the_soonest_bus(test_db, db_connection, poller_env):
+    """El orden de la API no importa: avisa por el bus más próximo."""
+    get, push = poller_env
+    get.return_value = _stop(_arrival(None), _arrival(18), _arrival(4))
+    sub_id = await insert_subscription(db_connection)
+    alert_id = await insert_alert(db_connection, sub_id, threshold_minutes=5)
+    await poll_once(test_db)
+    assert await _status(db_connection, alert_id) == "fired"
+    assert "4 min" in push.call_args.args[1]["body"]

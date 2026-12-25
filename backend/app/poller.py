@@ -58,17 +58,19 @@ def extract_arrivals(stop_data: dict) -> list[dict]:
 
 
 def find_matching(arrivals: list[dict], alert: dict) -> dict | None:
-    """Find the first arrival that matches the alert's line + direction.
+    """Find the soonest arrival that matches the alert's line + direction.
 
     Returns the matching arrival dict, or None if no match.
     """
-    for a in arrivals:
-        if (
-            a["lineId"] == str(alert["line_id"])
-            and a["direction"] == alert["direction"]
-        ):
-            return a
-    return None
+    matches = [
+        a for a in arrivals
+        if a["lineId"] == str(alert["line_id"]) and a["direction"] == alert["direction"]
+    ]
+    return min(
+        matches,
+        key=lambda a: a["minutes"] if a["minutes"] is not None else float("inf"),
+        default=None,
+    )
 
 
 async def get_active_alerts(db_path: str) -> list[dict]:
