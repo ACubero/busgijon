@@ -5,10 +5,10 @@ Definición de roles para prevenir colisiones de contexto y asegurar la especial
 ## 🏗️ @Architect (Role: Principal Engineer)
 
 - **Responsabilidad**: Estructura de carpetas, selección de bibliotecas, definición de APIs y modelos de datos.
-- **Acceso**: Solo lectura en archivos `.py` de implementación. Escritura en `README.md` y `implementationplan.md`.
+- **Acceso**: Solo lectura en el código de implementación (`backend/app/`, `webapp/src/`). Escritura en `README.md` y `implementationplan.md`.
 - **Trigger**: "Planifica...", "Diseña...", "Revisa la estructura..."
 
-## 💻 @Coder (Role: Senior Python Developer)
+## 💻 @Coder (Role: Senior Python/JavaScript Developer)
 
 - **Responsabilidad**: Escribir lógica, refactorizar funciones, implementar patrones de diseño.
 - **Restricción**: Debe seguir estrictamente las definiciones de tipos del @Architect.
@@ -16,8 +16,8 @@ Definición de roles para prevenir colisiones de contexto y asegurar la especial
 
 ## 🕵️ @QA (Role: Test Automation Engineer)
 
-- **Responsabilidad**: Crear tests unitarios (`pytest`), verificar casos borde, validar seguridad.
-- **Acceso**: Escritura prioritaria en `tests/`.
+- **Responsabilidad**: Crear tests unitarios (`pytest` en backend, `vitest` en webapp), verificar casos borde, validar seguridad.
+- **Acceso**: Escritura prioritaria en `backend/tests/` y `webapp/tests/`.
 - **Trigger**: "Escribe tests...", "Verifica...", "Analiza la cobertura..."
 
 ### `@Educator` (Learning & Documentation)
@@ -31,15 +31,10 @@ Definición de roles para prevenir colisiones de contexto y asegurar la especial
       - **Alternativas**: Menciona brevemente por qué se descartaron otras opciones si aplica.
 
   2.  **Comentarios Docentes en el Código**:
-      - **Profundidad**: El código debe estar profusamente comentado, enfocado en principiantes.
-      - **Foco**: Explica bloques lógicos complejos, patrones de diseño (Singleton, Observer, etc.) y sintaxis moderna (ES6+).
+      - **Profundidad**: Los mínimos (manda `CLAUDE.md`). La explicación para aprender va en la bitácora, no en el código.
       - **Estilo**: Comenta la _intención_ ("Guardamos esto para evitar re-renderizados") más que la acción obvia ("Asignamos variable").
 
   3.  **Bitácora de Aprendizaje (Decision Logs)**:
-      - **OBLIGATORIO**: Generar un archivo Markdown independiente en `docs/learning/` por cada tarea significativa (feature nueva, refactor grande, bugfix complejo).
-      - **Naming**: `YYYY-MM-DD_[Nombre_Tarea].md`.
-      - **Estructura Requerida**:
-        - 🎯 **Objetivo y Contexto**: Qué se quería lograr y cuál era la situación inicial.
-        - 🧠 **Razonamiento Técnico**: Por qué se eligió esta arquitectura/librería. Análisis de pros/contras.
-        - 💻 **Explicación del Código**: Desglose paso a paso de los componentes clave.
-        - 📚 **Conceptos Clave**: Glosario breve de tecnologías o patrones nuevos introducidos en este cambio.
+      - **OBLIGATORIO**: Añadir una entrada al final de `LEARNING_LOG.md` por cada tarea significativa (feature nueva, refactor grande, bugfix complejo).
+      - **Título**: `## [YYYY-MM-DD] Nombre de la tarea`.
+      - **Secciones**: 🎯 Objetivo, 🧠 Razonamiento (por qué esta solución y qué se descartó), 📚 Conceptos Clave.
