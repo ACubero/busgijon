@@ -34,6 +34,7 @@ import {
   renderArrivals,
   groupArrivals,
   showLoading,
+  renderLoadError,
   updateRefreshBadge,
   showFilterChip,
   clearFilterChip,
@@ -177,7 +178,13 @@ async function init() {
 // Cargar tiempos
 // ============================================
 
-async function loadAllArrivals() {
+/**
+ * @param {object} [options]
+ * @param {boolean} [options.showProgress] - Sustituye la lista por la barra de
+ *   progreso. Por defecto solo si aún no hay llegadas: en los refrescos la
+ *   lista sigue visible y conserva el scroll.
+ */
+async function loadAllArrivals({ showProgress = state.allArrivals.length === 0 } = {}) {
   if (state.isLoading) return;
 
   // Si estamos en modo Transfer, cargar vista especial
@@ -185,44 +192,48 @@ async function loadAllArrivals() {
     return loadTransferArrivals();
   }
 
-  state.isLoading = true;
-
   const stops = state.nearbyStops;
   if (stops.length === 0) {
-    if (state.stopFilter) {
-      // Si hay filtro pero no nearby (ej: clic en mapa lejano), deberíamos cargar esa parada
-      // Pero handleStopClick ya hace cosas. Por ahora dejamos así.
-    }
-    renderArrivals([], null);
-    state.isLoading = false;
+    state.allArrivals = [];
+    sortAndRender();
     return;
   }
 
-  showLoading(0, stops.length);
+  state.isLoading = true;
+  try {
+    if (showProgress) showLoading(0, stops.length);
 
-  const allArrivals = [];
-  let loaded = 0;
+    const allArrivals = [];
+    let loaded = 0;
+    let failed = 0;
 
-  for (let i = 0; i < stops.length; i += CONCURRENCY) {
-    const batch = stops.slice(i, i + CONCURRENCY);
-    const results = await Promise.allSettled(
-      batch.map((stop) => getStopDetail(stop.idparada)),
-    );
+    for (let i = 0; i < stops.length; i += CONCURRENCY) {
+      const batch = stops.slice(i, i + CONCURRENCY);
+      const results = await Promise.allSettled(
+        batch.map((stop) => getStopDetail(stop.idparada)),
+      );
 
-    results.forEach((result, j) => {
-      const stop = batch[j];
-      if (result.status === "fulfilled" && result.value) {
-        allArrivals.push(...extractArrivals(result.value, stop));
-      }
-    });
+      results.forEach((result, j) => {
+        if (result.status === "rejected") failed++;
+        else if (result.value) allArrivals.push(...extractArrivals(result.value, batch[j]));
+      });
 
-    loaded += batch.length;
-    showLoading(loaded, stops.length);
+      loaded += batch.length;
+      if (showProgress) showLoading(loaded, stops.length);
+    }
+
+    state.allArrivals = allArrivals;
+    if (failed === stops.length) {
+      renderLoadError(() => loadAllArrivals({ showProgress: true }));
+    } else {
+      sortAndRender();
+    }
+  } finally {
+    state.isLoading = false;
   }
 
-  state.allArrivals = allArrivals;
-  sortAndRender();
-  state.isLoading = false;
+  // El usuario ha pasado a transbordo mientras cargaba
+  if (state.transferMode && state.transferConfig) await loadTransferArrivals();
 }
 
 // ============================================
@@ -703,12 +714,15 @@ async function handleRefresh() {
   const btn = document.getElementById("btn-refresh");
   btn.classList.add("spinning");
   stopAutoRefresh();
-  await refreshUserLocation(true);
-  await loadAllArrivals();
-  loadBusPositions();
-  refreshStopsView();
-  startAutoRefresh();
-  btn.classList.remove("spinning");
+  try {
+    await refreshUserLocation(true);
+    await loadAllArrivals();
+    loadBusPositions();
+    refreshStopsView();
+  } finally {
+    startAutoRefresh();
+    btn.classList.remove("spinning");
+  }
 }
 
 // ============================================
@@ -1210,7 +1224,7 @@ async function reloadWithNewRadius() {
   );
 
   setStopMarkers(state.nearbyStops, handleStopClick);
-  await loadAllArrivals();
+  await loadAllArrivals({ showProgress: true });
   loadBusPositions();
   startAutoRefresh();
 }
@@ -1920,7 +1934,7 @@ async function loadTransferArrivals() {
     renderTransferDashboard(arr1, arr2, state.transferConfig, () => {
       // onExit
       state.transferMode = false;
-      loadAllArrivals(); // Volver a modo normal
+      loadAllArrivals({ showProgress: true }); // Volver a modo normal
     });
   } catch (err) {
     console.error(err);

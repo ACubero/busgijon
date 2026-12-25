@@ -275,6 +275,19 @@ export function showLoading(loaded, total) {
 }
 
 /**
+ * Error de carga: distinto de "no hay autobuses", que sería engañoso sin conexión.
+ */
+export function renderLoadError(onRetry) {
+  const container = document.getElementById("arrivals-container");
+  container.innerHTML = `
+    <div class="status-msg" role="alert">
+      <p>No se pudieron cargar las llegadas. Comprueba tu conexión.</p>
+      <button type="button" class="stops-retry-btn">Reintentar</button>
+    </div>`;
+  container.querySelector("button").addEventListener("click", onRetry);
+}
+
+/**
  * Actualizar badge de refresco
  */
 export function updateRefreshBadge(seconds, paused = false) {
