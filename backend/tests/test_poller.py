@@ -9,18 +9,24 @@ Covers:
   - find_matching matches on line + direction
 """
 
-from unittest.mock import AsyncMock, patch
+import asyncio
+import json
+import time
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from pywebpush import WebPushException
 
 from app.emtusa_client import EmtusaError
 from app.poller import (
+    PushResult,
     build_payload,
     extract_arrivals,
     find_matching,
     get_active_alerts,
     mark_fired,
     poll_once,
+    send_push,
 )
 from tests.conftest import insert_alert, insert_subscription
 
@@ -167,7 +173,7 @@ def _stop(*arrivals, stop_id="46") -> dict:
 @pytest.fixture
 def poller_env():
     """Sustituye EMTUSA y el envío push; el ciclo del poller es el real."""
-    with patch("app.poller.send_push", return_value=True) as push, \
+    with patch("app.poller.send_push", return_value=PushResult.SENT) as push, \
          patch("app.poller.emtusa_client") as client:
         client.get = AsyncMock(return_value=_stop(_arrival(3)))
         yield client.get, push
@@ -224,7 +230,7 @@ async def test_fired_alert_is_not_sent_again(test_db, db_connection, poller_env)
 
 async def test_push_failure_keeps_alert_active(test_db, db_connection, poller_env):
     _, push = poller_env
-    push.return_value = False
+    push.return_value = PushResult.FAILED
     sub_id = await insert_subscription(db_connection)
     alert_id = await insert_alert(db_connection, sub_id)
     await poll_once(test_db)
@@ -266,3 +272,65 @@ async def test_poll_uses_the_soonest_bus(test_db, db_connection, poller_env):
     await poll_once(test_db)
     assert await _status(db_connection, alert_id) == "fired"
     assert "4 min" in push.call_args.args[1]["body"]
+
+
+SUB_JSON = json.dumps({"endpoint": "https://fcm.test/x", "keys": {"auth": "a", "p256dh": "b"}})
+
+
+@pytest.mark.parametrize("error,expected", [
+    (None, PushResult.SENT),
+    (WebPushException("gone", response=Mock(status_code=410, text="")), PushResult.GONE),
+    (WebPushException("not found", response=Mock(status_code=404, text="")), PushResult.GONE),
+    (WebPushException("server", response=Mock(status_code=500, text="")), PushResult.FAILED),
+    (WebPushException("sin respuesta"), PushResult.FAILED),
+    (TimeoutError(), PushResult.FAILED),
+])
+def test_send_push_result(error, expected):
+    with patch("app.poller.webpush", side_effect=error) as webpush:
+        assert send_push(SUB_JSON, {"title": "x"}, ttl=180) is expected
+    assert webpush.call_args.kwargs["timeout"] > 0
+    assert webpush.call_args.kwargs["ttl"] == 180
+
+
+async def test_gone_subscription_expires_its_alerts(test_db, db_connection, poller_env):
+    get, push = poller_env
+    get.return_value = _stop(_arrival(3), _arrival(4, line="2"))
+    gone = await insert_subscription(db_connection, endpoint="https://fcm.test/gone")
+    other = await insert_subscription(db_connection, endpoint="https://fcm.test/other")
+    a1 = await insert_alert(db_connection, gone, line_id="1")
+    a2 = await insert_alert(db_connection, gone, line_id="2")
+    a3 = await insert_alert(db_connection, other, line_id="1")
+    push.side_effect = lambda sub, *_: PushResult.GONE if "gone" in sub else PushResult.SENT
+
+    await poll_once(test_db)
+
+    assert [await _status(db_connection, a) for a in (a1, a2, a3)] == ["expired", "expired", "fired"]
+    assert push.call_count == 2
+
+
+async def test_slow_push_does_not_block_the_event_loop(test_db, db_connection, poller_env):
+    _, push = poller_env
+
+    def slow(*_):
+        time.sleep(0.3)
+        return PushResult.SENT
+
+    push.side_effect = slow
+    sub_id = await insert_subscription(db_connection)
+    await insert_alert(db_connection, sub_id)
+
+    task = asyncio.create_task(poll_once(test_db))
+    ticks = 0
+    while not task.done():
+        await asyncio.sleep(0.01)
+        ticks += 1
+    assert ticks > 5
+
+
+async def test_push_ttl_covers_the_wait(test_db, db_connection, poller_env):
+    get, push = poller_env
+    get.return_value = _stop(_arrival(4))
+    sub_id = await insert_subscription(db_connection)
+    await insert_alert(db_connection, sub_id, threshold_minutes=5)
+    await poll_once(test_db)
+    assert push.call_args.args[2] == 240

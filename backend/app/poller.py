@@ -12,6 +12,7 @@ Runs a loop every ~30 seconds (configurable via POLL_INTERVAL_SECONDS):
 import asyncio
 import json
 import logging
+from enum import Enum
 
 import aiosqlite
 from pywebpush import WebPushException, webpush
@@ -24,6 +25,9 @@ logger = logging.getLogger("busgijon.poller")
 # ── Poller state ────────────────────────────────────────────────────────
 
 _poller_running = False
+
+PUSH_TIMEOUT_S = 10
+PUSH_MIN_TTL_S = 60
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────
@@ -100,27 +104,46 @@ async def mark_fired(db_path: str, alert_id: int) -> None:
         await db.commit()
 
 
-def send_push(subscription_json: str, payload: dict) -> bool:
-    """Send a Web Push notification via pywebpush.
+async def expire_subscription_alerts(db_path: str, subscription_id: int) -> None:
+    """Expire the active alerts of a subscription the browser has discarded."""
+    async with aiosqlite.connect(db_path) as db:
+        await db.execute(
+            "UPDATE alerts SET status = 'expired' WHERE subscription_id = ? AND status = 'active'",
+            (subscription_id,),
+        )
+        await db.commit()
 
-    Returns True on success, False on failure. Errors are logged but
-    do not crash the poller.
+
+class PushResult(Enum):
+    SENT = "sent"
+    FAILED = "failed"
+    GONE = "gone"  # the subscription no longer exists: retrying is pointless
+
+
+def send_push(subscription_json: str, payload: dict, ttl: int = PUSH_MIN_TTL_S) -> PushResult:
+    """Send a Web Push notification via pywebpush (blocking: run it in a thread).
+
+    `ttl` is how long the push service keeps the message if the phone is asleep;
+    pywebpush defaults to 0, which drops it. Errors are logged, never raised.
     """
     try:
-        sub = json.loads(subscription_json)
         webpush(
-            subscription_info=sub,
+            subscription_info=json.loads(subscription_json),
             data=json.dumps(payload),
             vapid_private_key=settings.vapid_private_key,
             vapid_claims={"sub": settings.vapid_subject},
+            timeout=PUSH_TIMEOUT_S,
+            ttl=ttl,
+            headers={"Urgency": "high"},
         )
-        return True
+        return PushResult.SENT
     except WebPushException as e:
         logger.error("WebPush failed: %s", e)
-        return False
+        gone = e.response is not None and e.response.status_code in (404, 410)
+        return PushResult.GONE if gone else PushResult.FAILED
     except Exception as e:
         logger.error("Push send error: %s", e)
-        return False
+        return PushResult.FAILED
 
 
 def build_payload(alert: dict, arrival: dict) -> dict:
@@ -166,8 +189,12 @@ async def process_stop(db_path: str, stop_id: str, stop_alerts: list[dict]) -> N
         return
 
     arrivals = extract_arrivals(stop_detail)
+    gone: set[int] = set()
 
     for alert in stop_alerts:
+        if alert["subscription_id"] in gone:
+            continue
+
         matching = find_matching(arrivals, alert)
         if matching is None:
             continue
@@ -177,12 +204,19 @@ async def process_stop(db_path: str, stop_id: str, stop_alerts: list[dict]) -> N
             continue
 
         payload = build_payload(alert, matching)
-        if send_push(alert["subscription_json"], payload):
+        ttl = max(int(minutes) * 60, PUSH_MIN_TTL_S)
+        result = await asyncio.to_thread(send_push, alert["subscription_json"], payload, ttl)
+
+        if result is PushResult.SENT:
             await mark_fired(db_path, alert["id"])
             logger.info(
                 "Alert %d fired: L%s %s @ %d min (stop %s)",
                 alert["id"], alert["line_id"], alert["direction"], minutes, stop_id,
             )
+        elif result is PushResult.GONE:
+            gone.add(alert["subscription_id"])
+            await expire_subscription_alerts(db_path, alert["subscription_id"])
+            logger.info("Subscription %d is gone: alerts expired", alert["subscription_id"])
         else:
             logger.warning("Alert %d: push failed, will retry next cycle", alert["id"])
 
