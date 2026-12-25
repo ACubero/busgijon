@@ -210,3 +210,32 @@ async def test_push_subscribe_different_endpoints(test_client, db_connection):
     resp2 = await test_client.post("/api/push/subscribe", json=sub2)
 
     assert resp1.json()["id"] != resp2.json()["id"]
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://fcm.test/x",
+    "https://localhost/x",
+    "https://127.0.0.1/x",
+    "https://127.1/x",
+    "https://0x7f.0.0.0x1/x",
+    "https://[::ffff:127.0.0.1]/x",
+    "https://[::1]/x",
+    "https://192.168.1.10/x",
+    "https://router/x",
+    "https://nas.local/x",
+    "ftp://fcm.test/x",
+    "",
+])
+async def test_push_subscribe_rejects_internal_endpoints(test_client, endpoint):
+    resp = await test_client.post(
+        "/api/push/subscribe", json={"endpoint": endpoint, "keys": {"auth": "a", "p256dh": "b"}}
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize("keys", [{}, {"auth": "a"}, {"auth": "", "p256dh": "b"}])
+async def test_push_subscribe_requires_encryption_keys(test_client, keys):
+    resp = await test_client.post(
+        "/api/push/subscribe", json={"endpoint": "https://fcm.test/x", "keys": keys}
+    )
+    assert resp.status_code == 422

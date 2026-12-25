@@ -4,7 +4,10 @@ Defines AlertCreate, AlertResponse, and PushSubscription schemas
 used by the alerts and push routers.
 """
 
+from urllib.parse import urlsplit
+
 from pydantic import BaseModel, Field, field_validator
+
 
 
 class PushSubscription(BaseModel):
@@ -16,9 +19,33 @@ class PushSubscription(BaseModel):
 
     endpoint: str
     expirationTime: int | None = None
-    keys: dict[str, str] = Field(default_factory=dict)
+    keys: dict[str, str]
 
     model_config = {"extra": "allow"}
+
+    @field_validator("endpoint")
+    @classmethod
+    def public_https_url(cls, v: str) -> str:
+        """The server POSTs to this URL, so it must not reach internal hosts."""
+        url = urlsplit(v)
+        host = url.hostname or ""
+        # Un TLD empieza por letra: descarta IPv4 en cualquier notación e IPv6
+        is_public_name = (
+            "." in host
+            and ":" not in host
+            and host.rsplit(".", 1)[-1][:1].isalpha()
+            and not host.endswith((".local", ".localhost", ".internal"))
+        )
+        if url.scheme != "https" or not is_public_name:
+            raise ValueError("Endpoint must be a public https URL")
+        return v
+
+    @field_validator("keys")
+    @classmethod
+    def has_encryption_keys(cls, v: dict[str, str]) -> dict[str, str]:
+        if not v.get("auth") or not v.get("p256dh"):
+            raise ValueError("Keys must include auth and p256dh")
+        return v
 
 
 class AlertCreate(BaseModel):
