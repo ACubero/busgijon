@@ -11,6 +11,18 @@ export const DEFAULT_SYSTEM_PROMPT = `Eres un asistente de transporte EMTUSA (Gi
 5. Si no hay datos suficientes en el contexto, di: "No tengo datos para responder esto."
 6. El usuario está en la calle. Respuestas cortas y útiles.`;
 
+// Modelo por defecto de cada proveedor. Caducan: revisar sus páginas de
+// "deprecations" de vez en cuando (última revisión: 2026-12-25).
+const DEFAULT_MODELS = {
+  openai:    'gpt-6-luna',
+  deepseek:  'deepseek-flash',
+  gemini:    'gemini-3.6-flash',
+  anthropic: 'claude-haiku-5-5',
+};
+
+// Incluye el razonamiento interno del modelo, no solo la respuesta visible
+const MAX_TOKENS = 4096;
+
 const LS = 'bus_ai_';
 
 export function getAIConfig() {
@@ -70,84 +82,71 @@ export async function askAI(question, context, config, history = []) {
   const systemPrompt = (config.systemPrompt || DEFAULT_SYSTEM_PROMPT)
     + '\n\nCONTEXTO EN TIEMPO REAL:\n' + JSON.stringify(context, null, 2);
 
-  const recentHistory = history.slice(-20); // últimos 10 intercambios (20 mensajes)
+  const ask = { openai: _askOpenAI, deepseek: _askOpenAI, gemini: _askGemini, anthropic: _askAnthropic }[config.provider];
+  if (!ask) throw new Error('Proveedor desconocido: ' + config.provider);
 
-  switch (config.provider) {
-    case 'openai':
-    case 'deepseek':
-      return _askOpenAI(question, systemPrompt, config, recentHistory);
-    case 'gemini':
-      return _askGemini(question, systemPrompt, config, recentHistory);
-    case 'anthropic':
-      return _askAnthropic(question, systemPrompt, config, recentHistory);
-    default:
-      throw new Error('Proveedor desconocido: ' + config.provider);
-  }
+  const recentHistory = history.slice(-20); // últimos 10 intercambios (20 mensajes)
+  const model  = config.model || DEFAULT_MODELS[config.provider];
+  const answer = (await ask(question, systemPrompt, { ...config, model }, recentHistory))?.trim();
+  if (!answer) throw new Error('El modelo no ha devuelto respuesta. Prueba otra pregunta u otro modelo en Ajustes → IA');
+  return answer;
+}
+
+async function _postJSON(url, headers, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error?.message || `Error ${res.status}`); }
+  return res.json();
 }
 
 async function _askOpenAI(question, systemPrompt, config, history) {
-  const base  = config.provider === 'deepseek' ? 'https://api.deepseek.com/v1' : 'https://api.openai.com/v1';
-  const model = config.model || (config.provider === 'deepseek' ? 'deepseek-chat' : 'gpt-4o-mini');
+  const deepseek = config.provider === 'deepseek';
+  const base = deepseek ? 'https://api.deepseek.com/v1' : 'https://api.openai.com/v1';
 
-  const res = await fetch(`${base}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${config.apiKey}` },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        ...history,
-        { role: 'user', content: question },
-      ],
-      max_tokens: 800,
-    }),
+  const data = await _postJSON(`${base}/chat/completions`, { 'Authorization': `Bearer ${config.apiKey}` }, {
+    model: config.model,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      ...history,
+      { role: 'user', content: question },
+    ],
+    [deepseek ? 'max_tokens' : 'max_completion_tokens']: MAX_TOKENS,
   });
-  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error?.message || `Error ${res.status}`); }
-  return (await res.json()).choices[0].message.content.trim();
+  return data.choices?.[0]?.message?.content;
 }
 
 async function _askGemini(question, systemPrompt, config, history) {
-  const model = config.model || 'gemini-2.0-flash';
-  const url   = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`;
 
   const contents = [
     ...history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
     { role: 'user', parts: [{ text: question }] },
   ];
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents,
-      generationConfig: { maxOutputTokens: 800 },
-    }),
+  const data = await _postJSON(url, {}, {
+    system_instruction: { parts: [{ text: systemPrompt }] },
+    contents,
+    generationConfig: { maxOutputTokens: MAX_TOKENS },
   });
-  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error?.message || `Error ${res.status}`); }
-  return (await res.json()).candidates[0].content.parts[0].text.trim();
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  return parts.filter(p => p.text && !p.thought).map(p => p.text).join('');
 }
 
 async function _askAnthropic(question, systemPrompt, config, history) {
-  const model = config.model || 'claude-haiku-4-5-20251001';
-
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': config.apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 800,
-      system: systemPrompt,
-      messages: [...history, { role: 'user', content: question }],
-    }),
+  const data = await _postJSON('https://api.anthropic.com/v1/messages', {
+    'x-api-key': config.apiKey,
+    'anthropic-version': '2023-06-01',
+    'anthropic-dangerous-direct-browser-access': 'true',
+  }, {
+    model: config.model,
+    max_tokens: MAX_TOKENS,
+    system: systemPrompt,
+    messages: [...history, { role: 'user', content: question }],
   });
-  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error?.message || `Error ${res.status}`); }
-  return (await res.json()).content[0].text.trim();
+  return (data.content ?? []).filter(b => b.type === 'text').map(b => b.text).join('');
 }
 
 export function startVoiceRecognition(onResult, onError) {
