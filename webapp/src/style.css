@@ -13,7 +13,7 @@
 
   --text-primary: #f1f3f8;
   --text-secondary: #a0a8c0;
-  --text-muted: #5c6380;
+  --text-muted: #939cb8;
 
   --accent: #e63946;
   --accent-glow: rgba(230, 57, 70, 0.3);
@@ -49,6 +49,13 @@ html.light-theme {
   --text-secondary: #1e2d45;
   --text-muted: #4a5568;
 
+  /* Los tonos claros del modo oscuro no se leen sobre blanco a pleno sol */
+  --accent: #b5121f;
+  --accent-dark: #8f0d18;
+  --success: #047857;
+  --warning: #955800;
+  --danger: #b91c1c;
+
   --shadow-lg: 0 -8px 32px rgba(0, 0, 0, 0.18);
   --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.12);
 }
@@ -83,9 +90,6 @@ html.light-theme .arrival-stop-badge {
   background: rgba(0, 0, 0, 0.07);
   border-color: rgba(0, 0, 0, 0.15);
   color: var(--text-secondary);
-}
-html.light-theme .arrival-dist {
-  color: var(--text-muted);
 }
 html.light-theme .leaflet-control-zoom a {
   border-color: rgba(0, 0, 0, 0.15) !important;
@@ -394,8 +398,8 @@ html.light-theme .leaflet-control-rotate a {
   color: var(--accent);
 }
 .refresh-badge {
-  font-size: 0.7rem;
-  color: var(--text-muted);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
   padding: 3px 8px;
   background: var(--bg-glass-light);
   border-radius: 20px;
@@ -465,7 +469,7 @@ html.light-theme .leaflet-control-rotate a {
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 20px;
   color: var(--text-primary);
-  font-size: 0.8125rem;
+  font-size: 1rem;
   font-family: inherit;
   outline: none;
   transition: border-color 0.2s;
@@ -862,14 +866,17 @@ html.light-theme .stop-group {
 }
 .stop-group__chip--success {
   background: var(--success);
+  color: #04140d;
 }
 .stop-group__chip--warning {
   background: var(--warning);
-  /* Amarillo sobre fondo claro: forzar texto oscuro para contraste (regla CLAUDE.md) */
+  /* Texto oscuro sobre amarillo para que contraste (regla CLAUDE.md) */
   color: #1a1300;
 }
-html.light-theme .stop-group__chip--warning {
-  color: #1a1300;
+html.light-theme .stop-group__chip--success,
+html.light-theme .stop-group__chip--warning,
+html.light-theme .rv-day.today {
+  color: #fff;
 }
 .stop-group__chip--accent {
   background: var(--accent);
@@ -997,7 +1004,7 @@ html.light-theme .stop-group__chip--estimation {
   margin-bottom: 20px;
 }
 .settings-range-ticks span {
-  font-size: 9px;
+  font-size: 0.85rem;
   color: var(--text-muted);
 }
 .settings-apply {
@@ -1007,7 +1014,7 @@ html.light-theme .stop-group__chip--estimation {
   color: white;
   border: none;
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: 1rem;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
@@ -1024,7 +1031,7 @@ html.light-theme .stop-group__chip--estimation {
 .settings-toggle-btn {
   flex: 1;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 0.9rem;
   font-weight: 600;
   font-family: inherit;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -1177,9 +1184,9 @@ html.light-theme .stop-group__chip--estimation {
 }
 .arrival-dist {
   flex-shrink: 0;
-  font-size: 0.7rem;
+  font-size: 1rem;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 .arrival-stop-name {
@@ -1271,7 +1278,7 @@ html.light-theme .stop-group__chip--estimation {
 }
 
 .sort-dir {
-  font-size: 0.6em;
+  font-size: 1em;
   font-weight: 800;
   line-height: 1;
 }
@@ -1342,7 +1349,7 @@ html.light-theme .stop-group__chip--estimation {
   text-align: center;
   padding: 20px 16px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 0.9rem;
 }
 .loading-progress-bar {
   width: 100%;
@@ -1582,13 +1589,13 @@ html.light-theme .stop-group__chip--estimation {
   color: var(--accent);
 }
 .nav-btn span {
-  line-height: 1;
+  line-height: 1.3;
   text-align: center;
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
 }
 
 /* Responsive desktop */
