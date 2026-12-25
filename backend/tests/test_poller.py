@@ -235,6 +235,33 @@ async def test_poll_fires_only_within_threshold(test_db, db_connection, poller_e
     assert push.call_count == (1 if status == "fired" else 0)
 
 
+@pytest.mark.parametrize("age_min,status", [(59, "fired"), (61, "expired")])
+async def test_alert_expires_after_an_hour(test_db, db_connection, poller_env, age_min, status):
+    get, push = poller_env
+    sub_id = await insert_subscription(db_connection)
+    alert_id = await insert_alert(db_connection, sub_id)
+    await db_connection.execute(
+        "UPDATE alerts SET created_at = datetime('now', ?)", (f"-{age_min} minutes",)
+    )
+    await db_connection.commit()
+
+    await poll_once(test_db)
+
+    assert await _status(db_connection, alert_id) == status
+    assert push.call_count == get.await_count == (1 if status == "fired" else 0)
+
+
+async def test_expiry_does_not_touch_fired_alerts(test_db, db_connection, poller_env):
+    sub_id = await insert_subscription(db_connection)
+    alert_id = await insert_alert(db_connection, sub_id, status="fired")
+    await db_connection.execute("UPDATE alerts SET created_at = datetime('now', '-2 days')")
+    await db_connection.commit()
+
+    await poll_once(test_db)
+
+    assert await _status(db_connection, alert_id) == "fired"
+
+
 async def test_fired_alert_is_not_sent_again(test_db, db_connection, poller_env):
     _, push = poller_env
     sub_id = await insert_subscription(db_connection)

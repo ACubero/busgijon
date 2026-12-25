@@ -1,10 +1,11 @@
 """Background asyncio poller for bus alerts.
 
 Runs a loop every ~30 seconds (configurable via POLL_INTERVAL_SECONDS):
-  1. Fetch all active alerts from SQLite.
-  2. If no active alerts, skip the cycle entirely (poll efficiency).
-  3. Group alerts by unique stop_id and fetch EMTUSA stop detail for each.
-  4. For each alert, check if a matching line/direction bus is within
+  1. Expire the active alerts older than ALERT_LIFETIME_MIN.
+  2. Fetch all active alerts from SQLite.
+  3. If no active alerts, skip the cycle entirely (poll efficiency).
+  4. Group alerts by unique stop_id and fetch EMTUSA stop detail for each.
+  5. For each alert, check if a matching line/direction bus is within
      the threshold minutes. If so, send a Web Push notification and
      mark the alert as 'fired' (one-shot).
 """
@@ -27,6 +28,7 @@ logger = logging.getLogger("busgijon.poller")
 
 _poller_running = False
 
+ALERT_LIFETIME_MIN = 60
 PUSH_TIMEOUT_S = 10
 PUSH_MIN_TTL_S = 60
 
@@ -113,6 +115,18 @@ async def expire_subscription_alerts(db_path: str, subscription_id: int) -> None
             (subscription_id,),
         )
         await db.commit()
+
+
+async def expire_old_alerts(db_path: str) -> int:
+    """Expire the alerts whose bus never came within the threshold. Returns how many."""
+    async with aiosqlite.connect(db_path) as db:
+        cursor = await db.execute(
+            "UPDATE alerts SET status = 'expired' "
+            "WHERE status = 'active' AND created_at <= datetime('now', ?)",
+            (f"-{ALERT_LIFETIME_MIN} minutes",),
+        )
+        await db.commit()
+        return cursor.rowcount
 
 
 class PushResult(Enum):
@@ -233,6 +247,9 @@ async def process_stop(db_path: str, stop_id: str, stop_alerts: list[dict]) -> N
 
 async def poll_once(db_path: str) -> None:
     """Run a single polling cycle, querying each stop with active alerts once."""
+    if expired := await expire_old_alerts(db_path):
+        logger.info("%d alerts expired after %d min", expired, ALERT_LIFETIME_MIN)
+
     active_alerts = await get_active_alerts(db_path)
     if not active_alerts:
         return

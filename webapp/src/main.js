@@ -670,6 +670,7 @@ function switchToView(view) {
     document.getElementById("ai-overlay")?.classList.add("hidden");
     document.getElementById("btn-ai-fab")?.classList.remove("ai-fab--open");
   }
+  if (view === "alerts") loadAlertsList(); // pueden haber saltado o caducado
   // T4: al entrar en Paradas, decidir selección inicial (cache de localStorage
   // o, si no hay, propuesta por geolocalización). Lo hace una sola vez por sesión.
   if (view === "stops") {

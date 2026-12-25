@@ -2322,6 +2322,12 @@ html.light-theme .ai-settings-input {
   color: var(--accent);
   flex-shrink: 0;
 }
+.alert-dialog-note {
+  margin-top: 12px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
 .alert-dialog-body {
   padding: 20px;
 }
