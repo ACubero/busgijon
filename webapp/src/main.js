@@ -6,7 +6,6 @@
 import "./style.css";
 import { buildContext, askAI, getAIConfig, saveAIConfig, startVoiceRecognition } from "./ai.js";
 import {
-  authenticate,
   getAllStops,
   getStopDetail,
   getStopArrivalsGrouped,
@@ -121,9 +120,6 @@ async function init() {
   const splashStatus = document.getElementById("splash-status");
 
   try {
-    splashStatus.textContent = "Conectando con EMTUSA...";
-    await authenticate();
-
     splashStatus.textContent = "Obteniendo tu ubicación...";
     state.userLocation = await getUserLocation({ force: true });
 
