@@ -17,12 +17,18 @@ const GIJON_CENTER = { lat: 43.5322, lng: -5.6611 };
  * @param {boolean} [options.force=false] - Si true, ignora la caché del
  *   navegador (`maximumAge: 0`) y fuerza una nueva lectura GPS.
  * @param {number} [options.timeout=8000] - Timeout (ms) para la lectura.
+ * @param {boolean} [options.strict=false] - Si true, rechaza la promesa cuando
+ *   no hay posición, en vez de devolver el centro de Gijón.
  * @returns {Promise<{lat: number, lng: number}>}
  */
 export function getUserLocation(options = {}) {
-  const { force = false, timeout = 8000 } = options;
+  const { force = false, timeout = 8000, strict = false } = options;
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
+      if (strict) {
+        reject(new Error("Geolocalización no soportada"));
+        return;
+      }
       console.warn("Geolocalización no soportada, usando centro de Gijón");
       resolve(GIJON_CENTER);
       return;
@@ -36,6 +42,10 @@ export function getUserLocation(options = {}) {
         });
       },
       (err) => {
+        if (strict) {
+          reject(err);
+          return;
+        }
         console.warn(
           "Error de geolocalización:",
           err.message,

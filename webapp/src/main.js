@@ -403,7 +403,7 @@ async function loadLinesDetail() {
 async function refreshUserLocation(force = false) {
   if (!navigator.geolocation) return;
   try {
-    const coords = await getUserLocation({ force, timeout: 5000 });
+    const coords = await getUserLocation({ force, timeout: 5000, strict: true });
     if (coords) {
       state.userLocation = coords;
       setUserMarker(coords.lat, coords.lng);
@@ -1828,7 +1828,7 @@ function setupStopsSelector() {
   if (geoBtn) {
     geoBtn.addEventListener("click", async () => {
       try {
-        const userLoc = await getUserLocation();
+        const userLoc = await getUserLocation({ strict: true });
         if (!userLoc || !state.allStops || state.allStops.length === 0) {
           flashStopsStopInfo("Sin ubicación");
           return;
