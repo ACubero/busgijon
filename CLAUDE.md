@@ -100,23 +100,27 @@ Toda comunicación y texto generado debe estar en **español de España**, inclu
 | Archivo | Responsabilidad |
 |---------|----------------|
 | `main.js` | Punto de entrada, estado global (`state`), orquestación |
-| `api.js` | Cliente EMTUSA — OAuth2, refresco de token, endpoints |
+| `api.js` | Peticiones al backend (proxy EMTUSA) |
 | `map.js` | Mapa Leaflet — marcadores, temas, navegación |
 | `routes.js` | Selector de recorridos: línea, sentido, tipo de día, variantes (`bus_map_lines_v2`) |
 | `geo.js` | Geolocalización y filtrado de paradas por distancia |
-| `ui.js` | Renderizado DOM — lista de llegadas, modo transbordo |
+| `ui.js` | Renderizado DOM, `safeText`/`escapeHtml` |
+| `alert.js` | Suscripción push y alertas |
+| `ai.js` | Asistente IA; modelos por defecto en `DEFAULT_MODELS` (caducan) |
 | `style.css` | Estilos (tema oscuro/claro vía CSS variables) |
 
 ## Arquitectura
 - Estado único en `main.js`, sin librería externa. Preferencias en `localStorage`.
-- API: producción → directo; dev → `/api/` proxiado por Vite (`vite.config.js`).
+- API: siempre vía backend (`/api/emtusa/*`, lista blanca en `emtusa_client.py`); dev → Vite redirige `/api` a :8000. Credenciales solo en `backend/.env`, nunca en `VITE_*`.
+- Alertas: exigen `subscriptionId` + cabecera `X-Subscription-Token` (`ownership.py`).
+- Service worker: tiempo real nunca en caché; subir `CACHE_VERSION` al cambiar `sw.js`.
 - Endpoints clave: `paradas/todasParadas`, `paradas/parada/:id`, `lineas/lineas`, `autobuses/coordenadas`.
-- Recorridos: EMTUSA no da geometría → backend `GET /api/routes/{idlinea}` ajusta paradas a calles con OSRM (`app/route_shapes.py`), caché SQLite `route_shapes` 7 d, precarga diaria. La API solo da trayectos del día → backend registra cada 3 h en `route_days` qué trayectos circulan por tipo de día (L/S/D, festivos nacionales+Asturias) y responde `dias`/`hoy`. Sin backend → rectas entre paradas. Polilíneas en canvas del `overlayPane` (un pane propio no rota con leaflet-rotate).
-- Flujo: `init()` autentica y carga paradas → `loadAllArrivals()` en lotes de 3 (máx. 25) → refresco cada 30 s.
+- Recorridos: EMTUSA no da geometría → backend `GET /api/routes/{idlinea}` ajusta paradas a calles con OSRM (`app/route_shapes.py`), caché SQLite `route_shapes` 7 d (3 h si quedó incompleto). La API solo da trayectos del día → backend registra cada 3 h en `route_days` qué trayectos circulan por tipo de día (L/S/D, festivos nacionales+Asturias) y responde `dias`/`hoy`. Sin backend → rectas entre paradas. Polilíneas en canvas del `overlayPane` (un pane propio no rota con leaflet-rotate).
+- Flujo: `init()` carga paradas y líneas → `loadAllArrivals()` en lotes de 3 (máx. 25) → refresco cada 30 s.
 
 ## Reglas del agente (`.agent/rules/`)
 - Si un comando devuelve salida vacía → redirigir a `.agent/logs/cmd_output.txt` y leer el log; no asumir éxito.
-- Python: usar `venv`, type hints, `ruff`/`black`, `pytest`.
+- Tests: `cd backend && uv run --extra dev pytest`; `cd webapp && npm test`. Python: `uv`, type hints, `ruff`.
 - Tras cambios significativos: añadir entrada en `LEARNING_LOG.md` (secciones: Objetivo, Razonamiento, Conceptos Clave).
 
 ## Usuario objetivo
@@ -154,8 +158,8 @@ row3: [   ]      Nombre parada   —         —
 
 ## Sanitización de texto (`fixText`)
 - Los textos de la API (trayectos, paradas, nombres de línea) pueden contener caracteres corruptos de la BD de EMTUSA (ej. `❤` en lugar de `Ñ`).
-- Función `fixText(str)` en `ui.js` y `map.js`: elimina caracteres fuera del rango latino (`/[^\x20-\x7E\u00A0-\u024F]/g`), preservando acentos y ñ.
-- Aplicar siempre a: `a.direction`, `a.stopName`, `stop.descripcion`, `bus.destination`, `bus.lineName`.
+- `fixText(str)` (`ui.js`): elimina caracteres fuera del rango latino (`/[^\x20-\x7E\u00A0-\u024F]/g`), preservando acentos y ñ.
+- En `innerHTML` usar `safeText(str)` (= `fixText` + escapado HTML) y `escapeHtml` para ids; `fixText` solo con `textContent`. Aplicar siempre a: `a.direction`, `a.stopName`, `stop.descripcion`, `bus.destination`, `bus.lineName`.
 - La API devuelve UTF-8; usar `res.json()` directamente (nunca `TextDecoder` con otro charset).
 
 ## Skills disponibles
@@ -164,6 +168,7 @@ Skills en `.claude/commands/` — invocar con `/nombre`:
 | Invocación | Nombre | Descripción |
 |-----------|--------|-------------|
 | `/pub-linkedin` | `pub-linkedin` | Genera un post de LinkedIn sobre el proyecto actual. Úsala cuando el usuario quiera publicar o compartir el proyecto en LinkedIn. |
+
 ## Despliegue
 - Repo: `/home/hermes/claude/busgijon`
 - Backend: systemd `busgijon-backend` (uvicorn `backend/.venv`, 127.0.0.1:8000)
